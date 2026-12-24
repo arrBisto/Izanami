@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.jni.RagSearchHit
 import com.arrbisto.izanami.ui.theme.GlassPanel
@@ -56,7 +57,8 @@ fun GotchaRagTab(
     var ragHits by remember { mutableStateOf<List<RagSearchHit>>(emptyList()) }
     var ragStatus by remember { mutableStateOf("Chunks indexed: ${NativeIzanamiBridge.ragChunkCount()}") }
 
-    val gotchas = remember(rev) { NativeIzanamiBridge.gotchaList() }
+    val gotchasVersion by NativeIzanamiBridge.gotchasVersion.collectAsStateWithLifecycle()
+    val gotchas = remember(rev, gotchasVersion) { NativeIzanamiBridge.gotchaList() }
 
     Column(
         modifier = modifier

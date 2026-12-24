@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
@@ -155,7 +156,8 @@ fun FrostedLauncherScreen(
         CyberTileSpec("soul", "SOUL", "[MATRIX]", Icons.Filled.Tune, Color(0xFF4FFFE0), "soul"),
 
         CyberTileSpec("projects", "PROJECTS", "[REPOS]", Icons.Filled.FolderOpen, Color(0xFF5E9BFF), "projects"),
-        CyberTileSpec("voice", "VOICE", "[TALK]", Icons.Filled.RecordVoiceOver, Color(0xFF00E5A3), "voice")
+        CyberTileSpec("voice", "VOICE", "[TALK]", Icons.Filled.RecordVoiceOver, Color(0xFF00E5A3), "voice"),
+        CyberTileSpec("gotchas", "GOTCHAS", "[GUARD]", Icons.Filled.Shield, Color(0xFFFF9100), "gotchas")
     )
 
     val mergedTiles = builtIn + dynamicTiles.map {

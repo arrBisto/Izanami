@@ -500,6 +500,8 @@ object NativeIzanamiBridge {
         "user_notes" to mutableListOf()
     )
     private val gotchas = mutableListOf<MemoryEntryItem>()
+    private val _gotchasVersion = MutableStateFlow(0)
+    val gotchasVersion: StateFlow<Int> = _gotchasVersion.asStateFlow()
     private val skills = mutableListOf<MemoryEntryItem>()
     private val ragChunks = mutableListOf<RagSearchHit>()
     private val checkpoints = mutableListOf<BlackBoxCheckpoint>()
@@ -550,7 +552,8 @@ object NativeIzanamiBridge {
         if (checkpoints.isEmpty()) {
             blackboxCreateCheckpoint("initial_boot_clean")
         }
-        if (gotchas.isEmpty()) {
+        val gotchasInit = prefs?.getBoolean("gotchas_initialized", false) ?: false
+        if (!gotchasInit && gotchas.isEmpty()) {
             gotchaAddManual(
                 "android.overlay.gesture_self_tap",
                 "Switch overlay window to FLAG_NOT_TOUCHABLE reticle before dispatching Accessibility gestures."
@@ -559,6 +562,7 @@ object NativeIzanamiBridge {
                 "llama.kv.slot1_mutation",
                 "Never mutate SLOT_1_KERNEL mid-session; inject dynamic soul telemetry only inside SLOT_2_BLUEPRINT."
             )
+            prefs?.edit()?.putBoolean("gotchas_initialized", true)?.apply()
         }
         if (skills.isEmpty()) {
             skills.add(
@@ -773,6 +777,34 @@ object NativeIzanamiBridge {
                 _userProjects.value = list
             }
         }
+        // Load persisted Universal Gotchas
+        p.getString("gotchas_json", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                val loaded = mutableListOf<MemoryEntryItem>()
+                var maxId = nextId
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val id = o.getLong("entryId")
+                    if (id >= maxId) maxId = id + 1
+                    loaded.add(
+                        MemoryEntryItem(
+                            entryId = id,
+                            timestampMs = o.optLong("timestampMs", System.currentTimeMillis()),
+                            confidenceScore = o.optDouble("confidenceScore", 1.0).toFloat(),
+                            triggerSignature = o.getString("triggerSignature"),
+                            lessonPayload = o.getString("lessonPayload"),
+                            promoted = o.optBoolean("promoted", true),
+                            hits = o.optInt("hits", 1)
+                        )
+                    )
+                }
+                nextId = maxId
+                gotchas.clear()
+                gotchas.addAll(loaded)
+                _gotchasVersion.value++
+            }
+        }
         AvatarDisplayMode.entries.forEach { mode ->
             p.getString("anchors_${mode.name}", null)?.let { s ->
                 val parts = s.split(",").mapNotNull { it.toFloatOrNull() }
@@ -838,8 +870,7 @@ object NativeIzanamiBridge {
         }
 
         // Preflight Universal Gotcha scan
-        val probeHash = computeSimHash256(trimmed)
-        val matchedGotcha = gotchas.firstOrNull { hammingDistance(probeHash, computeSimHash256(it.triggerSignature)) < 76 }
+        val matchedGotcha = gotchaTestPreflight(trimmed)
         if (matchedGotcha != null) {
             _telemetry.value = CoreTelemetry(AgentVisualState.GOTCHA_TRIPPED, 0f, 94.2f, "memory.gotcha")
         }
@@ -1117,16 +1148,75 @@ object NativeIzanamiBridge {
         scratchpadMap[channel]?.clear()
     }
 
-    // v0.2 Gotchas
+    // v0.2 Universal Gotchas (persisted across restarts)
+    private fun persistGotchas() {
+        val arr = JSONArray()
+        gotchas.forEach { g ->
+            arr.put(
+                JSONObject().apply {
+                    put("entryId", g.entryId)
+                    put("timestampMs", g.timestampMs)
+                    put("confidenceScore", g.confidenceScore.toDouble())
+                    put("triggerSignature", g.triggerSignature)
+                    put("lessonPayload", g.lessonPayload)
+                    put("promoted", g.promoted)
+                    put("hits", g.hits)
+                }
+            )
+        }
+        prefs?.edit()
+            ?.putString("gotchas_json", arr.toString())
+            ?.putBoolean("gotchas_initialized", true)
+            ?.apply()
+        _gotchasVersion.value++
+    }
+
     fun gotchaList(): List<MemoryEntryItem> = gotchas.toList()
 
     fun gotchaAddManual(signature: String, avoidanceRule: String) {
-        if (signature.isBlank() || avoidanceRule.isBlank()) return
-        gotchas.add(0, MemoryEntryItem(nextId++, System.currentTimeMillis(), 1.0f, signature.trim(), avoidanceRule.trim(), true, 1))
+        val sig = signature.trim()
+        val rule = avoidanceRule.trim()
+        if (sig.isBlank() || rule.isBlank()) return
+        val existingIdx = gotchas.indexOfFirst { it.triggerSignature.equals(sig, ignoreCase = true) }
+        if (existingIdx >= 0) {
+            val cur = gotchas[existingIdx]
+            gotchas[existingIdx] = cur.copy(
+                lessonPayload = rule,
+                promoted = true,
+                hits = cur.hits + 1,
+                timestampMs = System.currentTimeMillis()
+            )
+        } else {
+            gotchas.add(0, MemoryEntryItem(nextId++, System.currentTimeMillis(), 1.0f, sig, rule, true, 1))
+        }
+        persistGotchas()
+    }
+
+    fun gotchaToggleEnabled(gotchaId: Long) {
+        val idx = gotchas.indexOfFirst { it.entryId == gotchaId }
+        if (idx >= 0) {
+            val cur = gotchas[idx]
+            gotchas[idx] = cur.copy(promoted = !cur.promoted)
+            persistGotchas()
+        }
     }
 
     fun gotchaDelete(gotchaId: Long) {
-        gotchas.removeAll { it.entryId == gotchaId }
+        if (gotchas.removeAll { it.entryId == gotchaId }) {
+            persistGotchas()
+        }
+    }
+
+    fun gotchaTestPreflight(input: String): MemoryEntryItem? {
+        val trimmed = input.trim()
+        if (trimmed.isBlank()) return null
+        val lower = trimmed.lowercase()
+        val probeHash = computeSimHash256(trimmed)
+        return gotchas.firstOrNull { g ->
+            if (!g.promoted) return@firstOrNull false
+            val sigLower = g.triggerSignature.lowercase()
+            lower.contains(sigLower) || hammingDistance(probeHash, computeSimHash256(g.triggerSignature)) < 76
+        }
     }
 
     // v0.2 Skills & Hippocampus

@@ -43,6 +43,7 @@ import com.arrbisto.izanami.ui.tabs.ScratchPadTab
 import com.arrbisto.izanami.ui.tabs.SkillsTab
 import com.arrbisto.izanami.ui.tabs.SoulTunerTab
 import com.arrbisto.izanami.ui.tabs.TerminalSandboxTab
+import com.arrbisto.izanami.ui.tabs.UniversalGotchasTab
 import com.arrbisto.izanami.ui.tabs.VaultTab
 import com.arrbisto.izanami.ui.tabs.VoiceSettingsTab
 import com.arrbisto.izanami.ui.tabs.VscodroidIdeTab
@@ -186,6 +187,7 @@ private fun IzanamiRootApp(
                 onBack = { pop() },
                 onHome = { goHome() }
             )
+            route == "gotchas" -> UniversalGotchasTab(onBack = { pop() }, onHome = { goHome() })
             route.startsWith("plugin/") -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             else -> FrostedLauncherScreen(onOpenRoute = { navigate(it) }, onStartOverlay = onStartOverlay)
         }
