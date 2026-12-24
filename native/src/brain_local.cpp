@@ -190,6 +190,22 @@ void BrainLocal::interrupt() noexcept {
     interrupted_.store(true);
 }
 
+int32_t BrainLocal::set_slot_budgets(const slot_budget_pod_t& budgets) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    slot_budgets_.slot1_kernel_budget = std::clamp<uint32_t>(budgets.slot1_kernel_budget, 128U, 4096U);
+    slot_budgets_.slot2_blueprint_budget = std::clamp<uint32_t>(budgets.slot2_blueprint_budget, 128U, 4096U);
+    slot_budgets_.slot3_swap_budget = std::clamp<uint32_t>(budgets.slot3_swap_budget, 128U, 8192U);
+    slot_budgets_.slot4_tail_budget = std::clamp<uint32_t>(budgets.slot4_tail_budget, 256U, 16384U);
+    return IZANAMI_OK;
+}
+
+int32_t BrainLocal::set_draft_model(const char* draft_gguf_path, int32_t n_draft_tokens) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    draft_model_path_ = draft_gguf_path ? draft_gguf_path : "";
+    n_draft_tokens_ = std::clamp<int32_t>(n_draft_tokens, 1, 16);
+    return IZANAMI_OK;
+}
+
 bool BrainLocal::is_model_loaded() const noexcept {
     std::lock_guard<std::mutex> lock(mutex_);
     return !model_path_.empty();

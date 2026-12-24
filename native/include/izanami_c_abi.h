@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define IZANAMI_ABI_VERSION 5
+#define IZANAMI_ABI_VERSION 6
 
 typedef enum {
     IZANAMI_OK = 0,
@@ -42,7 +42,8 @@ typedef enum {
     ACTION_SWIPE = 2,
     ACTION_INPUT_TEXT = 3,
     ACTION_GLOBAL_BACK = 4,
-    ACTION_GLOBAL_HOME = 5
+    ACTION_GLOBAL_HOME = 5,
+    ACTION_STROKE_PATH = 6
 } agent_action_type_t;
 
 typedef struct {
@@ -287,6 +288,51 @@ int32_t izanami_plugins_unload(const char* plugin_name);
 // VSCodroid & GitHub CI Bridge (v0.5)
 int32_t izanami_vscode_open_file(const char* rel_path, int32_t line_number);
 int32_t izanami_github_trigger_and_poll_ci(const char* repo_slug, const char* workflow_file, char* out_status_json, size_t buf_len);
+
+// v0.6 POD Extensions
+typedef struct {
+    const float* xs;
+    const float* ys;
+    size_t point_count;
+    int32_t stroke_duration_ms;
+} vector_stroke_pod_t;
+
+typedef struct {
+    const char* model_gguf_path;
+    const char* prompt;
+    const char* negative_prompt;
+    int32_t width;
+    int32_t height;
+    int32_t steps;
+    float cfg_scale;
+    int64_t seed;
+    const char* output_png_path;
+} image_gen_request_pod_t;
+
+typedef struct {
+    uint32_t slot1_kernel_budget;
+    uint32_t slot2_blueprint_budget;
+    uint32_t slot3_swap_budget;
+    uint32_t slot4_tail_budget;
+} slot_budget_pod_t;
+
+// Headless Godot CLI & Blender CLI Dispatch (runs inside proot /shared/workspace)
+int32_t izanami_godot_cli_exec(const char* project_dir, const char* cli_args, char* out_log_buf, size_t buf_len);
+int32_t izanami_blender_cli_exec(const char* blend_or_py_path, const char* cli_args, char* out_log_buf, size_t buf_len);
+
+// Offline Stable Diffusion GGUF Image Generation (Exclusive Sequential Slot)
+int32_t izanami_image_generate_offline(const image_gen_request_pod_t* req);
+
+// Multi-Stroke Vector Drawing (Freedive Canvas Sketching)
+int32_t izanami_vector_dispatch_strokes(const vector_stroke_pod_t* strokes, size_t stroke_count);
+
+// SlotComposer Budget Tuner & Speculative Draft Pairing
+int32_t izanami_context_set_slot_budgets(const slot_budget_pod_t* budgets);
+int32_t izanami_brain_set_draft_model(const char* draft_gguf_path, int32_t n_draft_tokens);
+
+// Online Token Ledger Per-Provider Breakdown & Audit Export
+int32_t izanami_remote_get_provider_breakdown(char* out_json_buf, size_t buf_len);
+int32_t izanami_remote_export_ledger(const char* export_path, bool as_csv);
 
 #ifdef __cplusplus
 }

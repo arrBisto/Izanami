@@ -3,11 +3,13 @@
 #include "blackbox_recorder.hpp"
 #include "brain_local.hpp"
 #include "brain_remote.hpp"
+#include "creative_cli_bridge.hpp"
 #include "exclusive_scheduler.hpp"
 #include "game_vision_reflex.hpp"
 #include "gotcha_guard.hpp"
 #include "hippocampus_engine.hpp"
 #include "hw_affinity.hpp"
+#include "image_gen_plugin.hpp"
 #include "lipsync_analyzer.hpp"
 #include "memory_arenas.hpp"
 #include "model_scanner.hpp"
@@ -20,6 +22,7 @@
 #include "soul_matrix.hpp"
 #include "stem_math_engine.hpp"
 #include "swarm_scratchpad.hpp"
+#include "vector_stroke_engine.hpp"
 #include "verifier_ipc_bridge.hpp"
 #include "voice_pipeline.hpp"
 
@@ -54,6 +57,9 @@ struct IzanamiRuntime {
     izanami::ReverseCraftBridge reverse_craft{scratchpad};
     izanami::PluginForge plugin_forge{blackbox};
     izanami::SelfController self_ctrl{vault};
+    izanami::CreativeCliBridge creative_cli;
+    izanami::ImageGenPlugin image_gen{scheduler, brain_local};
+    izanami::VectorStrokeEngine vector_strokes;
     std::string page0_markdown = "# IZANAMI PAGE 0\n- [SPEC-01] Core engine ready\n- [T-01] Awaiting directive\n";
     std::atomic<bool> initialized{false};
 };
@@ -101,6 +107,10 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
     g_rt->verifier.set_socket_path(g_rt->workspace_dir + "/ipc/apocrypha_verifier.sock");
     g_rt->reverse_craft.set_workspace_dir(g_rt->workspace_dir);
     g_rt->plugin_forge.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->creative_cli.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->creative_cli.set_socket_path(g_rt->workspace_dir + "/ipc/creative_cli.sock");
+    g_rt->image_gen.set_models_dir(g_rt->models_dir);
+    g_rt->vector_strokes.set_action_callback(g_rt->callbacks.on_dispatch_action);
     g_rt->initialized.store(true);
 
     if (g_rt->callbacks.on_page0_updated) {
@@ -433,6 +443,47 @@ int32_t izanami_vscode_open_file(const char* rel_path, int32_t line_number) {
 int32_t izanami_github_trigger_and_poll_ci(const char* repo_slug, const char* workflow_file, char* out_status_json, size_t buf_len) {
     if (!g_rt) return IZANAMI_ERR_NOT_INIT;
     return g_rt->self_ctrl.github_trigger_and_poll_ci(repo_slug, workflow_file, out_status_json, buf_len);
+}
+
+// v0.6 C ABI Exports
+int32_t izanami_godot_cli_exec(const char* project_dir, const char* cli_args, char* out_log_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->creative_cli.exec_headless(project_dir, cli_args, out_log_buf, buf_len);
+}
+
+int32_t izanami_blender_cli_exec(const char* blend_or_py_path, const char* cli_args, char* out_log_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->creative_cli.exec_background(blend_or_py_path, cli_args, out_log_buf, buf_len);
+}
+
+int32_t izanami_image_generate_offline(const image_gen_request_pod_t* req) {
+    if (!g_rt || !req) return IZANAMI_ERR_INVALID_ARG;
+    return g_rt->image_gen.generate_offline(*req);
+}
+
+int32_t izanami_vector_dispatch_strokes(const vector_stroke_pod_t* strokes, size_t stroke_count) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->vector_strokes.dispatch_strokes(strokes, stroke_count);
+}
+
+int32_t izanami_context_set_slot_budgets(const slot_budget_pod_t* budgets) {
+    if (!g_rt || !budgets) return IZANAMI_ERR_INVALID_ARG;
+    return g_rt->brain_local.set_slot_budgets(*budgets);
+}
+
+int32_t izanami_brain_set_draft_model(const char* draft_gguf_path, int32_t n_draft_tokens) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_local.set_draft_model(draft_gguf_path, n_draft_tokens);
+}
+
+int32_t izanami_remote_get_provider_breakdown(char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_remote.get_provider_breakdown_json(out_json_buf, buf_len);
+}
+
+int32_t izanami_remote_export_ledger(const char* export_path, bool as_csv) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_remote.export_ledger(export_path, as_csv);
 }
 
 } // extern "C"

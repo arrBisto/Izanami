@@ -51,6 +51,11 @@ std::string strip_mmproj_key(const std::string& lower_name) noexcept {
 } // namespace
 
 std::string ModelScanner::classify_role(const std::string& lower_name, uint64_t size_bytes) noexcept {
+    if (lower_name.find("stable-diffusion") != std::string::npos ||
+        lower_name.find("anything-v5") != std::string::npos ||
+        lower_name.find("sd-v1") != std::string::npos) {
+        return "image_gen";
+    }
     if (lower_name.find("kokoro") != std::string::npos || lower_name.find("tts") != std::string::npos) {
         return "tts";
     }

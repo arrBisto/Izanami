@@ -1,5 +1,6 @@
 package com.arrbisto.izanami.ui.tabs
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,16 +25,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,9 +73,12 @@ fun ModelsTab(
     modifier: Modifier = Modifier
 ) {
     val tokenStats by NativeIzanamiBridge.tokenStats.collectAsStateWithLifecycle()
+    val providerBreakdown by NativeIzanamiBridge.providerBreakdown.collectAsStateWithLifecycle()
     val remoteProfiles by NativeIzanamiBridge.remoteProfiles.collectAsStateWithLifecycle()
     val activeRemoteId by NativeIzanamiBridge.activeRemoteProfileId.collectAsStateWithLifecycle()
 
+    var auditExpanded by remember { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf("") }
     var showOnline by remember { mutableStateOf(true) }
     var uncensoredOnly by remember { mutableStateOf(false) }
 
@@ -89,7 +98,7 @@ fun ModelsTab(
             .background(IzanamiPalette.AmoledBlack)
             .statusBarsPadding()
     ) {
-        // Combined Online Token Counter across all connected online models (no budget ledger)
+        // Combined Online Token Counter banner — tap to expand per-provider audit & CSV/JSON export
         GlassPanel(
             tint = IzanamiPalette.Gold,
             cornerRadius = 16,
@@ -97,52 +106,132 @@ fun ModelsTab(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "COMBINED ONLINE TOKENS",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = IzanamiPalette.Gold
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { auditExpanded = !auditExpanded }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("models_token_banner_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "COMBINED ONLINE TOKENS",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = IzanamiPalette.Gold
+                            )
+                            Icon(
+                                imageVector = if (auditExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (auditExpanded) "Collapse audit" else "Expand audit",
+                                tint = IzanamiPalette.Gold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "${tokenStats.allTimeTotal}",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "total used",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IzanamiPalette.TextSecondary,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
+                        }
                         Text(
-                            text = "${tokenStats.allTimeTotal}",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "total used",
+                            text = "Session: ${tokenStats.sessionTotal} • Connected: ${remoteProfiles.size} • Tap for breakdown",
                             style = MaterialTheme.typography.bodySmall,
                             color = IzanamiPalette.TextSecondary,
-                            modifier = Modifier.padding(bottom = 2.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = "Session: ${tokenStats.sessionTotal} • Connected: ${remoteProfiles.size} online",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IzanamiPalette.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { NativeIzanamiBridge.remoteResetSessionTokens() },
+                        border = BorderStroke(1.dp, IzanamiPalette.Gold.copy(alpha = 0.55f)),
+                        modifier = Modifier.height(48.dp).testTag("models_reset_tokens_button")
+                    ) {
+                        Text("Reset", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Gold)
+                    }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = { NativeIzanamiBridge.remoteResetSessionTokens() },
-                    border = BorderStroke(1.dp, IzanamiPalette.Gold.copy(alpha = 0.55f)),
-                    modifier = Modifier.height(48.dp).testTag("models_reset_tokens_button")
-                ) {
-                    Text("Reset", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Gold)
+
+                AnimatedVisibility(visible = auditExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HorizontalDivider(color = IzanamiPalette.Gold.copy(alpha = 0.25f))
+                        Text(
+                            text = "PER-PROVIDER BREAKDOWN (PROMPT / COMPLETION)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = IzanamiPalette.Gold
+                        )
+                        listOf("gemini", "openai", "anthropic", "openrouter").forEach { key ->
+                            val usage = providerBreakdown[key] ?: NativeIzanamiBridge.ProviderTokenUsage(key.replaceFirstChar { it.uppercase() })
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(usage.provider, style = MaterialTheme.typography.bodySmall, color = Color.White, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "${usage.promptTokens}p / ${usage.completionTokens}c (${usage.total})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = IzanamiPalette.TextSecondary
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Alert Threshold", style = MaterialTheme.typography.labelSmall, color = IzanamiPalette.Gold)
+                            Text("${tokenStats.budgetAlertThreshold} tok", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                        }
+                        Slider(
+                            value = tokenStats.budgetAlertThreshold.toFloat().coerceIn(5000f, 1000000f),
+                            onValueChange = { NativeIzanamiBridge.remoteSetBudgetThreshold(it.toLong()) },
+                            valueRange = 5000f..1000000f,
+                            colors = SliderDefaults.colors(thumbColor = IzanamiPalette.Gold, activeTrackColor = IzanamiPalette.Gold)
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val f = NativeIzanamiBridge.exportTokenLedger(asCsv = true)
+                                    exportStatus = f?.let { "Exported CSV: ${it.name}" } ?: "CSV export failed"
+                                },
+                                border = BorderStroke(1.dp, IzanamiPalette.Emerald),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("models_export_csv_button")
+                            ) {
+                                Text("Export CSV", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Emerald)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val f = NativeIzanamiBridge.exportTokenLedger(asCsv = false)
+                                    exportStatus = f?.let { "Exported JSON: ${it.name}" } ?: "JSON export failed"
+                                },
+                                border = BorderStroke(1.dp, IzanamiPalette.Cyan),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("models_export_json_button")
+                            ) {
+                                Text("Export JSON", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Cyan)
+                            }
+                        }
+                        if (exportStatus.isNotBlank()) {
+                            Text(exportStatus, style = MaterialTheme.typography.bodySmall, color = IzanamiPalette.Emerald)
+                        }
+                    }
                 }
             }
         }

@@ -27,6 +27,11 @@ struct TokenLedgerFile {
     uint64_t budget_alert_threshold;
 };
 
+struct ProviderUsage {
+    uint64_t prompt_tokens = 0;
+    uint64_t completion_tokens = 0;
+};
+
 class BrainRemote {
 public:
     explicit BrainRemote(SecurityVault& vault) noexcept;
@@ -40,6 +45,8 @@ public:
     int32_t get_token_stats(online_token_stats_pod_t* out_stats) const noexcept;
     int32_t reset_session_tokens() noexcept;
     int32_t set_budget_threshold(uint64_t max_tokens) noexcept;
+    int32_t get_provider_breakdown_json(char* out_json_buf, size_t buf_len) const noexcept;
+    int32_t export_ledger(const char* export_path, bool as_csv) const noexcept;
 
     bool has_active_profile() const noexcept;
     int32_t stream_completion(const char* system_prompt,
@@ -47,13 +54,15 @@ public:
                               std::string* out_full_response) noexcept;
 
 private:
-    void record_usage(uint64_t prompt_toks, uint64_t comp_toks) noexcept;
+    void record_usage(remote_provider_type_t provider, uint64_t prompt_toks, uint64_t comp_toks) noexcept;
+    static const char* provider_key(remote_provider_type_t provider) noexcept;
 
     SecurityVault& vault_;
     on_speech_token_fn on_token_ = nullptr;
     on_state_changed_fn on_state_ = nullptr;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, RemoteProfile> profiles_;
+    std::unordered_map<std::string, ProviderUsage> provider_usage_;
     std::string active_profile_id_;
     int ledger_fd_ = -1;
     TokenLedgerFile* ledger_ = nullptr;

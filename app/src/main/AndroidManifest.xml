@@ -74,6 +74,15 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
 
+        <service
+            android:name="com.arrbisto.izanami.service.VirtualDisplayRunnerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Background virtual display automation runner" />
+        </service>
+
     </application>
 
 </manifest>

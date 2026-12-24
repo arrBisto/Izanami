@@ -35,6 +35,8 @@ public:
                      std::string* out_full_response) noexcept;
 
     void interrupt() noexcept;
+    int32_t set_slot_budgets(const slot_budget_pod_t& budgets) noexcept;
+    int32_t set_draft_model(const char* draft_gguf_path, int32_t n_draft_tokens) noexcept;
     bool is_model_loaded() const noexcept;
     float last_kv_reuse_pct() const noexcept;
     float last_tokens_per_sec() const noexcept;
@@ -54,6 +56,9 @@ private:
     int32_t n_ctx_ = 4096;
     std::string model_path_;
     std::string mmproj_path_;
+    std::string draft_model_path_;
+    int32_t n_draft_tokens_ = 4;
+    slot_budget_pod_t slot_budgets_{512, 768, 1024, 1792};
     std::string last_prompt_snapshot_;
     std::atomic<bool> interrupted_{false};
     std::atomic<float> kv_reuse_pct_{0.0f};

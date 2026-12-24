@@ -20,6 +20,7 @@ import com.arrbisto.izanami.jni.AvatarDisplayMode
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.service.IzanamiAudioDuplexService
 import com.arrbisto.izanami.service.IzanamiOverlayService
+import com.arrbisto.izanami.service.MemoryConsolidationWorker
 import com.arrbisto.izanami.ui.launcher.FrostedLauncherScreen
 import com.arrbisto.izanami.ui.splash.IzanamiSplashScreen
 import com.arrbisto.izanami.ui.theme.AvatarBitmapCache
@@ -27,16 +28,22 @@ import kotlinx.coroutines.launch
 import com.arrbisto.izanami.ui.tabs.AssemblySandboxTab
 import com.arrbisto.izanami.ui.tabs.BlackBoxTab
 import com.arrbisto.izanami.ui.tabs.BlueprintTab
+import com.arrbisto.izanami.ui.tabs.BotKernelTunerTab
 import com.arrbisto.izanami.ui.tabs.BotLabAvatarStudioTab
+import com.arrbisto.izanami.ui.tabs.BotStudioHubScreen
+import com.arrbisto.izanami.ui.tabs.BotSwarmSpecLabTab
 import com.arrbisto.izanami.ui.tabs.ChatTab
 import com.arrbisto.izanami.ui.tabs.GameCopilotTab
 import com.arrbisto.izanami.ui.tabs.GameLabHubScreen
+import com.arrbisto.izanami.ui.tabs.GodotBlenderStudioTab
 import com.arrbisto.izanami.ui.tabs.GotchaRagTab
+import com.arrbisto.izanami.ui.tabs.ImageGenStudioTab
 import com.arrbisto.izanami.ui.tabs.MathsCalculusTab
 import com.arrbisto.izanami.ui.tabs.MathsLabHubScreen
 import com.arrbisto.izanami.ui.tabs.MathsPhysicsAstroTab
 import com.arrbisto.izanami.ui.tabs.ModelsTab
 import com.arrbisto.izanami.ui.tabs.OrbSkinTab
+import com.arrbisto.izanami.ui.tabs.PhysicsShaderSandboxTab
 import com.arrbisto.izanami.ui.tabs.PluginsManagerTab
 import com.arrbisto.izanami.ui.tabs.ProjectsHubTab
 import com.arrbisto.izanami.ui.tabs.ProjectsReposTab
@@ -57,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         NativeIzanamiBridge.init(applicationContext)
+        MemoryConsolidationWorker.schedule(applicationContext)
         lifecycleScope.launch {
             AvatarBitmapCache.getKeyedDrawable(applicationContext, AvatarDisplayMode.BUST)
             AvatarBitmapCache.getKeyedDrawable(applicationContext, AvatarDisplayMode.FULL_BODY)
@@ -171,8 +179,12 @@ private fun IzanamiRootApp(
             route == "skills" -> SkillsTab(onBack = { pop() }, onHome = { goHome() })
             route == "gotcha_rag" -> GotchaRagTab(onBack = { pop() }, onHome = { goHome() })
             route == "blackbox" -> BlackBoxTab(onBack = { pop() }, onHome = { goHome() })
-            route == "bot_lab" -> BotLabAvatarStudioTab(onBack = { pop() }, onHome = { goHome() })
-            route == "orb_skin" -> OrbSkinTab(onOpenAnchorStudio = { navigate("bot_lab") }, onBack = { pop() }, onHome = { goHome() })
+            route == "bot_lab" -> BotStudioHubScreen(onOpenSubRoute = { navigate(it) }, onBack = { pop() }, onHome = { goHome() })
+            route == "bot_avatar_studio" -> BotLabAvatarStudioTab(onBack = { pop() }, onHome = { goHome() })
+            route == "bot_kernel_tuner" -> BotKernelTunerTab(onBack = { pop() }, onHome = { goHome() })
+            route == "bot_spec_lab" -> BotSwarmSpecLabTab(onBack = { pop() }, onHome = { goHome() })
+            route == "bot_image_gen" -> ImageGenStudioTab(onBack = { pop() }, onHome = { goHome() })
+            route == "orb_skin" -> OrbSkinTab(onOpenAnchorStudio = { navigate("bot_avatar_studio") }, onBack = { pop() }, onHome = { goHome() })
             route == "vault" -> VaultTab(onBack = { pop() }, onHome = { goHome() })
             route == "maths_lab" -> MathsLabHubScreen(onOpenSubRoute = { navigate(it) }, onBack = { pop() }, onHome = { goHome() })
             route == "maths_calculus" -> MathsCalculusTab(onBack = { pop() }, onHome = { goHome() })
@@ -180,6 +192,8 @@ private fun IzanamiRootApp(
             route == "maths_assembly" -> AssemblySandboxTab(onBack = { pop() }, onHome = { goHome() })
             route == "game_lab" -> GameLabHubScreen(onOpenSubRoute = { navigate(it) }, onBack = { pop() }, onHome = { goHome() })
             route == "game_copilot" -> GameCopilotTab(onBack = { pop() }, onHome = { goHome() })
+            route == "godot_blender_studio" -> GodotBlenderStudioTab(onBack = { pop() }, onHome = { goHome() })
+            route == "physics_shader_sandbox" -> PhysicsShaderSandboxTab(onBack = { pop() }, onHome = { goHome() })
             route == "vscodroid" -> VscodroidIdeTab(onBack = { pop() }, onHome = { goHome() })
             route == "plugins" -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             route == "re_lab" -> ProjectsReposTab(onBack = { pop() }, onHome = { goHome() })

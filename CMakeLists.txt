@@ -41,6 +41,14 @@ set(GGML_VULKAN ON CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(llama_cpp)
 
+FetchContent_Declare(stable_diffusion_cpp
+    GIT_REPOSITORY https://github.com/leejet/stable-diffusion.cpp.git
+    GIT_TAG master
+)
+set(SD_VULKAN ON CACHE BOOL "" FORCE)
+set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(stable_diffusion_cpp)
+
 FetchContent_Declare(eigen
     GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
     GIT_TAG 3.4.0
@@ -111,6 +119,9 @@ add_library(izanami_core SHARED
     native/src/reverse_craft_bridge.cpp
     native/src/plugin_forge.cpp
     native/src/self_controller.cpp
+    native/src/creative_cli_bridge.cpp
+    native/src/image_gen_plugin.cpp
+    native/src/vector_stroke_engine.cpp
 )
 
 target_include_directories(izanami_core PUBLIC native/include)
@@ -121,6 +132,7 @@ target_link_libraries(izanami_core PRIVATE
     apocrypha
     llama
     mtmd
+    stable-diffusion
     Eigen3::Eigen
     sodium
     libcurl

@@ -79,4 +79,29 @@ class IzanamiAccessibilityService : AccessibilityService() {
             .build()
         dispatchGesture(gesture, null, null)
     }
+
+    fun dispatchStrokePath(path: Path, durationMs: Long = 280L, startTimeMs: Long = 0L): Boolean {
+        val clampedDuration = durationMs.coerceIn(40L, 5000L)
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, startTimeMs.coerceAtLeast(0L), clampedDuration))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    fun dispatchStrokeSequence(paths: List<Path>, durationMs: Long = 260L, gapMs: Long = 45L): Int {
+        if (paths.isEmpty()) return 0
+        val clampedDuration = durationMs.coerceIn(40L, 5000L)
+        val builder = GestureDescription.Builder()
+        var offsetMs = 0L
+        var added = 0
+        for (p in paths.take(GestureDescription.getMaxStrokeCount())) {
+            builder.addStroke(GestureDescription.StrokeDescription(p, offsetMs, clampedDuration))
+            offsetMs += clampedDuration + gapMs.coerceAtLeast(0L)
+            added++
+        }
+        if (added > 0) {
+            dispatchGesture(builder.build(), null, null)
+        }
+        return added
+    }
 }
