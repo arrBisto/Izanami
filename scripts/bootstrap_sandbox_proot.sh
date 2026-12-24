@@ -5,37 +5,88 @@ export DEBIAN_FRONTEND=noninteractive
 WORKSPACE_DIR="${IZANAMI_WORKSPACE:-/shared/workspace}"
 IPC_DIR="${IZANAMI_IPC:-/shared/ipc}"
 
-mkdir -p "${WORKSPACE_DIR}/projects" "${WORKSPACE_DIR}/plugins" "${WORKSPACE_DIR}/renders" "${WORKSPACE_DIR}/exports" "${IPC_DIR}"
+mkdir -p "${WORKSPACE_DIR}/projects" "${WORKSPACE_DIR}/plugins" "${WORKSPACE_DIR}/renders" "${WORKSPACE_DIR}/exports" "${WORKSPACE_DIR}/arenas/assets" "${WORKSPACE_DIR}/rules" "${IPC_DIR}"
 
 echo "[izanami-bootstrap] Detecting distro package manager..."
 if command -v apt-get >/dev/null 2>&1; then
     apt-get update -y
     apt-get install -y --no-install-recommends \
         ca-certificates curl wget pkg-config build-essential \
-        clang llvm lld cmake ninja-build git \
+        clang clang-tidy cppcheck llvm lld cmake ninja-build git \
         libsymengine-dev libeigen3-dev libgsl-dev \
         libcapstone-dev libunicorn-dev libkeystone-dev \
         radare2 rizin gdb-multiarch \
         openjdk-21-jre-headless jadx apktool \
-        python3 python3-pip python3-sympy python3-scipy \
+        python3 python3-pip python3-click python3-sympy python3-scipy \
         nodejs npm cargo rustc \
-        tshark blender godot3 || true
+        tshark blender godot3 unzip || true
 elif command -v apk >/dev/null 2>&1; then
     apk update
     apk add --no-cache \
         ca-certificates curl wget pkgconfig build-base \
-        clang llvm lld cmake ninja git \
+        clang clang-extra-tools cppcheck llvm lld cmake ninja git \
         eigen-dev gsl-dev capstone-dev unicorn-dev \
         radare2 gdb openjdk21-jre \
-        python3 py3-pip nodejs npm cargo rust \
-        tshark blender || true
+        python3 py3-pip py3-click nodejs npm cargo rust \
+        tshark blender unzip || true
 elif command -v pacman >/dev/null 2>&1; then
     pacman -Syu --noconfirm \
-        base-devel clang llvm lld cmake ninja git \
+        base-devel clang cppcheck llvm lld cmake ninja git \
         eigen gsl capstone unicorn keystone \
         radare2 rizin gdb jre21-openjdk \
-        python python-sympy python-scipy \
-        nodejs npm rust wireshark-cli blender godot || true
+        python python-pip python-click python-sympy python-scipy \
+        nodejs npm rust wireshark-cli blender godot unzip || true
+fi
+
+# Provision HKUDS/CLI-Anything and cli-anything-hub inside the isolated proot sandbox
+if command -v pip3 >/dev/null 2>&1 || command -v pip >/dev/null 2>&1; then
+    PIP_BIN="$(command -v pip3 || command -v pip)"
+    echo "[izanami-bootstrap] Installing cli-anything-hub and semgrep..."
+    "${PIP_BIN}" install --break-system-packages --upgrade cli-anything-hub click semgrep || \
+    "${PIP_BIN}" install --upgrade cli-anything-hub click semgrep || true
+fi
+
+if [ ! -d /opt/CLI-Anything ]; then
+    echo "[izanami-bootstrap] Cloning HKUDS/CLI-Anything into /opt/CLI-Anything..."
+    git clone --depth 1 https://github.com/HKUDS/CLI-Anything.git /opt/CLI-Anything || true
+fi
+
+# Provision reviewdog and detekt CLI for unified deterministic code auditing
+if ! command -v reviewdog >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+    echo "[izanami-bootstrap] Installing reviewdog..."
+    curl -sfL https://raw.githubusercontent.com/reviewdog/reviewdog/master/install.sh | sh -s -- -b /usr/local/bin || true
+fi
+
+if ! command -v detekt >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+    DETEKT_VER="1.23.7"
+    echo "[izanami-bootstrap] Installing detekt CLI ${DETEKT_VER}..."
+    curl -fsSL "https://github.com/detekt/detekt/releases/download/v${DETEKT_VER}/detekt-cli-${DETEKT_VER}-all.jar" \
+        -o /usr/local/lib/detekt-cli.jar && \
+    printf '#!/usr/bin/env sh\nexec java -jar /usr/local/lib/detekt-cli.jar "$@"\n' > /usr/local/bin/detekt && \
+    chmod +x /usr/local/bin/detekt || true
+fi
+
+# Write custom Semgrep / ECC AgentShield rules
+if [ ! -f "${WORKSPACE_DIR}/rules/izanami_agentshield.yml" ]; then
+    cat > "${WORKSPACE_DIR}/rules/izanami_agentshield.yml" <<'YMLEOF'
+rules:
+  - id: izanami-no-vault-leak
+    patterns:
+      - pattern-regex: "\{\{VAULT:[A-Za-z0-9_.-]+\}\}"
+    message: "Unresolved {{VAULT:...}} secret placeholder detected in source or outbound payload."
+    severity: ERROR
+    languages: [generic]
+  - id: izanami-no-cpp-exceptions
+    pattern-regex: "\\b(throw|try|catch|dynamic_cast|typeid)\\b"
+    message: "Izanami C++20 contract forbids exceptions and RTTI (-fno-exceptions -fno-rtti)."
+    severity: ERROR
+    languages: [cpp]
+  - id: izanami-no-hardcoded-api-key
+    pattern-regex: "(sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,})"
+    message: "Potential hardcoded API credential detected; move it into the Zero-Knowledge Vault."
+    severity: ERROR
+    languages: [generic]
+YMLEOF
 fi
 
 # Provision ARM64 headless Godot 4 CLI binary when not already installed
@@ -104,4 +155,4 @@ if [ -f "${WORKSPACE_DIR}/native/daemon/izanami_verifierd.cpp" ]; then
     cmake --build "${WORKSPACE_DIR}/build-daemon" --target izanami_verifierd -j"$(nproc)"
 fi
 
-echo "[izanami-bootstrap] Sandbox environment ready (ARM64 Compilation, 3D Rendering & Verification)."
+echo "[izanami-bootstrap] Sandbox environment ready (ARM64 Compilation, 3D Rendering, CLI-Anything, Audit & Verification)."

@@ -122,6 +122,11 @@ add_library(izanami_core SHARED
     native/src/creative_cli_bridge.cpp
     native/src/image_gen_plugin.cpp
     native/src/vector_stroke_engine.cpp
+    native/src/browser_agent_bridge.cpp
+    native/src/cli_anything_bridge.cpp
+    native/src/research_scaler.cpp
+    native/src/asset_library.cpp
+    native/src/code_auditor.cpp
 )
 
 target_include_directories(izanami_core PUBLIC native/include)

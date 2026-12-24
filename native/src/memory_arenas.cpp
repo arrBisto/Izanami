@@ -261,7 +261,8 @@ bool MemoryArenas::init(const std::string& workspace_dir) noexcept {
     const bool ok2 = longterm.open(base + "/longterm", "longterm", 64ULL * 1024ULL * 1024ULL);
     const bool ok3 = rag.open(base + "/rag", "rag", 128ULL * 1024ULL * 1024ULL);
     const bool ok4 = scratchpad.open(base + "/scratchpad", "scratchpad", 64ULL * 1024ULL * 1024ULL);
-    return ok1 && ok2 && ok3 && ok4;
+    const bool ok5 = assets.open(base + "/assets", "assets", 64ULL * 1024ULL * 1024ULL);
+    return ok1 && ok2 && ok3 && ok4 && ok5;
 }
 
 void MemoryArenas::shutdown() noexcept {
@@ -269,6 +270,7 @@ void MemoryArenas::shutdown() noexcept {
     longterm.close();
     rag.close();
     scratchpad.close();
+    assets.close();
 }
 
 } // namespace izanami

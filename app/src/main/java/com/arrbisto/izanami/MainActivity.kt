@@ -25,7 +25,9 @@ import com.arrbisto.izanami.ui.launcher.FrostedLauncherScreen
 import com.arrbisto.izanami.ui.splash.IzanamiSplashScreen
 import com.arrbisto.izanami.ui.theme.AvatarBitmapCache
 import kotlinx.coroutines.launch
+import com.arrbisto.izanami.ui.tabs.AgentBrowserTab
 import com.arrbisto.izanami.ui.tabs.AssemblySandboxTab
+import com.arrbisto.izanami.ui.tabs.AssetsHubScreen
 import com.arrbisto.izanami.ui.tabs.BlackBoxTab
 import com.arrbisto.izanami.ui.tabs.BlueprintTab
 import com.arrbisto.izanami.ui.tabs.BotKernelTunerTab
@@ -47,6 +49,7 @@ import com.arrbisto.izanami.ui.tabs.PhysicsShaderSandboxTab
 import com.arrbisto.izanami.ui.tabs.PluginsManagerTab
 import com.arrbisto.izanami.ui.tabs.ProjectsHubTab
 import com.arrbisto.izanami.ui.tabs.ProjectsReposTab
+import com.arrbisto.izanami.ui.tabs.ResearchScalerTab
 import com.arrbisto.izanami.ui.tabs.ScratchPadTab
 import com.arrbisto.izanami.ui.tabs.SkillsTab
 import com.arrbisto.izanami.ui.tabs.SoulTunerTab
@@ -209,6 +212,13 @@ private fun IzanamiRootApp(
                 onHome = { goHome() }
             )
             route == "gotchas" -> UniversalGotchasTab(onBack = { pop() }, onHome = { goHome() })
+            route == "browser" -> AgentBrowserTab(onBack = { pop() }, onHome = { goHome() })
+            route == "research" -> ResearchScalerTab(
+                onOpenBrowser = { navigate("browser") },
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
+            route == "assets" -> AssetsHubScreen(onBack = { pop() }, onHome = { goHome() })
             route.startsWith("plugin/") -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             else -> FrostedLauncherScreen(onOpenRoute = { navigate(it) }, onStartOverlay = onStartOverlay)
         }

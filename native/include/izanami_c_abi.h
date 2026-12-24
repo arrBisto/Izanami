@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define IZANAMI_ABI_VERSION 6
+#define IZANAMI_ABI_VERSION 7
 
 typedef enum {
     IZANAMI_OK = 0,
@@ -333,6 +333,89 @@ int32_t izanami_brain_set_draft_model(const char* draft_gguf_path, int32_t n_dra
 // Online Token Ledger Per-Provider Breakdown & Audit Export
 int32_t izanami_remote_get_provider_breakdown(char* out_json_buf, size_t buf_len);
 int32_t izanami_remote_export_ledger(const char* export_path, bool as_csv);
+
+// v0.7 Built-In Agentic Browser Bridge
+typedef enum {
+    BROWSER_CMD_NAVIGATE = 0,
+    BROWSER_CMD_CLICK_SELECTOR = 1,
+    BROWSER_CMD_TYPE_SELECTOR = 2,
+    BROWSER_CMD_SCROLL = 3,
+    BROWSER_CMD_EXTRACT_DOM = 4,
+    BROWSER_CMD_EVAL_JS = 5,
+    BROWSER_CMD_GO_BACK = 6,
+    BROWSER_CMD_RELOAD = 7
+} browser_cmd_type_t;
+
+typedef struct {
+    browser_cmd_type_t cmd;
+    const char* url_or_selector;
+    const char* text_or_js;
+    int32_t scroll_dy;
+} browser_command_pod_t;
+
+typedef void (*on_browser_command_fn)(const browser_command_pod_t* cmd);
+
+int32_t izanami_register_browser_callback(on_browser_command_fn on_browser_cmd);
+int32_t izanami_browser_dispatch(const browser_command_pod_t* cmd);
+int32_t izanami_browser_push_dom_snapshot(const char* url,
+                                          const char* title,
+                                          const char* clean_markdown,
+                                          const char* interactive_elements_json,
+                                          bool auto_ingest_rag);
+bool izanami_browser_should_block_url(const char* url, bool is_bot_worker);
+int32_t izanami_register_shared_arena_buffer(void* direct_ptr, size_t capacity);
+
+// v0.7 HKUDS/CLI-Anything & cli-anything-hub Integration
+int32_t izanami_clianything_hub_search(const char* keyword, char* out_json_buf, size_t buf_len);
+int32_t izanami_clianything_hub_install(const char* cli_name, char* out_log_buf, size_t buf_len);
+int32_t izanami_clianything_generate_harness(const char* target_repo_or_api,
+                                             const char* output_name,
+                                             char* out_log_buf,
+                                             size_t buf_len);
+int32_t izanami_clianything_run_json(const char* cli_binary,
+                                     const char* args_json,
+                                     char* out_result_json,
+                                     size_t buf_len);
+
+// v0.7 Autonomous Research & Self-Improvement Scaler
+int32_t izanami_research_start_mission(const char* topic_or_goal,
+                                       int32_t max_pages,
+                                       bool synthesize_skill_or_cli,
+                                       char* out_mission_id,
+                                       size_t id_len);
+int32_t izanami_research_get_status(const char* mission_id, char* out_status_json, size_t buf_len);
+void izanami_research_stop_mission(const char* mission_id);
+
+// v0.7 Zero-Copy Asset Library (apocrypha-cpp sparse mmap + NEON SimHash + MiniLM embeddings)
+typedef enum {
+    ASSET_CAT_ALL = 0,
+    ASSET_CAT_CHARACTERS_VRM = 1,
+    ASSET_CAT_WORLD_ENV = 2,
+    ASSET_CAT_SPRITES_2D_25D = 3,
+    ASSET_CAT_MODELS_3D = 4,
+    ASSET_CAT_TEXTURES_MATS = 5,
+    ASSET_CAT_VFX_SHADERS = 6,
+    ASSET_CAT_SFX_AUDIO = 7
+} asset_category_t;
+
+int32_t izanami_assets_scan_and_index(const char* root_folder, uint32_t* out_total_indexed);
+int32_t izanami_assets_query(asset_category_t category,
+                             const char* search_query,
+                             uint32_t top_k,
+                             char* out_json_buf,
+                             size_t buf_len);
+int32_t izanami_assets_register_generated(asset_category_t category,
+                                          const char* file_path,
+                                          const char* tags_csv,
+                                          const char* description);
+int32_t izanami_assets_send_to_target(uint32_t asset_id, const char* target_tool);
+
+// v0.7 Deterministic Multi-Language Code Audit Gate
+int32_t izanami_audit_run(const char* target_path,
+                          const char* language_hint,
+                          char* out_unified_json,
+                          size_t buf_len,
+                          uint32_t* out_critical_count);
 
 #ifdef __cplusplus
 }

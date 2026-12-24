@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NoteAlt
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -157,7 +160,11 @@ fun FrostedLauncherScreen(
 
         CyberTileSpec("projects", "PROJECTS", "[REPOS]", Icons.Filled.FolderOpen, Color(0xFF5E9BFF), "projects"),
         CyberTileSpec("voice", "VOICE", "[TALK]", Icons.Filled.RecordVoiceOver, Color(0xFF00E5A3), "voice"),
-        CyberTileSpec("gotchas", "GOTCHAS", "[GUARD]", Icons.Filled.Shield, Color(0xFFFF9100), "gotchas")
+        CyberTileSpec("gotchas", "GOTCHAS", "[GUARD]", Icons.Filled.Shield, Color(0xFFFF9100), "gotchas"),
+
+        CyberTileSpec("browser", "BROWSER", "[WEB]", Icons.Filled.Language, Color(0xFF00B0FF), "browser"),
+        CyberTileSpec("research", "RESEARCH", "[SCALE]", Icons.Filled.TravelExplore, Color(0xFF00E676), "research"),
+        CyberTileSpec("assets", "ASSETS", "[ARENA]", Icons.Filled.Inventory2, Color(0xFFFFC400), "assets")
     )
 
     val mergedTiles = builtIn + dynamicTiles.map {

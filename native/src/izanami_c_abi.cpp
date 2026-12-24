@@ -1,8 +1,12 @@
 #include "izanami_c_abi.h"
+#include "asset_library.hpp"
 #include "avatar_alpha_keyer.hpp"
 #include "blackbox_recorder.hpp"
 #include "brain_local.hpp"
 #include "brain_remote.hpp"
+#include "browser_agent_bridge.hpp"
+#include "cli_anything_bridge.hpp"
+#include "code_auditor.hpp"
 #include "creative_cli_bridge.hpp"
 #include "exclusive_scheduler.hpp"
 #include "game_vision_reflex.hpp"
@@ -16,6 +20,7 @@
 #include "plugin_forge.hpp"
 #include "rag_indexer.hpp"
 #include "reflex_a11y.hpp"
+#include "research_scaler.hpp"
 #include "reverse_craft_bridge.hpp"
 #include "security_vault.hpp"
 #include "self_controller.hpp"
@@ -60,6 +65,11 @@ struct IzanamiRuntime {
     izanami::CreativeCliBridge creative_cli;
     izanami::ImageGenPlugin image_gen{scheduler, brain_local};
     izanami::VectorStrokeEngine vector_strokes;
+    izanami::BrowserAgentBridge browser_agent{arenas.rag, scratchpad};
+    izanami::CliAnythingBridge cli_anything{scratchpad};
+    izanami::ResearchScaler research_scaler{browser_agent, cli_anything, gotchas, hippocampus, arenas.rag, scratchpad};
+    izanami::AssetLibrary asset_library{arenas.assets, scratchpad};
+    izanami::CodeAuditor code_auditor{scratchpad};
     std::string page0_markdown = "# IZANAMI PAGE 0\n- [SPEC-01] Core engine ready\n- [T-01] Awaiting directive\n";
     std::atomic<bool> initialized{false};
 };
@@ -111,6 +121,10 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
     g_rt->creative_cli.set_socket_path(g_rt->workspace_dir + "/ipc/creative_cli.sock");
     g_rt->image_gen.set_models_dir(g_rt->models_dir);
     g_rt->vector_strokes.set_action_callback(g_rt->callbacks.on_dispatch_action);
+    g_rt->cli_anything.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->cli_anything.set_socket_path(g_rt->workspace_dir + "/ipc/cli_anything.sock");
+    g_rt->research_scaler.set_page0_callback(g_rt->callbacks.on_page0_updated);
+    g_rt->code_auditor.set_workspace_dir(g_rt->workspace_dir);
     g_rt->initialized.store(true);
 
     if (g_rt->callbacks.on_page0_updated) {
@@ -397,6 +411,7 @@ int32_t izanami_register_ui_control_callbacks(on_navigate_internal_fn on_navigat
     if (!g_rt) return IZANAMI_ERR_NOT_INIT;
     g_rt->self_ctrl.set_navigate_callback(on_navigate);
     g_rt->plugin_forge.set_tiles_callback(on_tiles_updated);
+    g_rt->asset_library.set_navigate_callback(on_navigate);
     return IZANAMI_OK;
 }
 
@@ -484,6 +499,122 @@ int32_t izanami_remote_get_provider_breakdown(char* out_json_buf, size_t buf_len
 int32_t izanami_remote_export_ledger(const char* export_path, bool as_csv) {
     if (!g_rt) return IZANAMI_ERR_NOT_INIT;
     return g_rt->brain_remote.export_ledger(export_path, as_csv);
+}
+
+// v0.7 C ABI Exports — Agentic Browser Bridge
+int32_t izanami_register_browser_callback(on_browser_command_fn on_browser_cmd) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    g_rt->browser_agent.set_command_callback(on_browser_cmd);
+    return IZANAMI_OK;
+}
+
+int32_t izanami_browser_dispatch(const browser_command_pod_t* cmd) {
+    if (!g_rt || !cmd) return IZANAMI_ERR_INVALID_ARG;
+    return g_rt->browser_agent.dispatch(*cmd);
+}
+
+int32_t izanami_browser_push_dom_snapshot(const char* url,
+                                          const char* title,
+                                          const char* clean_markdown,
+                                          const char* interactive_elements_json,
+                                          bool auto_ingest_rag) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->browser_agent.push_dom_snapshot(url, title, clean_markdown, interactive_elements_json, auto_ingest_rag);
+}
+
+bool izanami_browser_should_block_url(const char* url, bool is_bot_worker) {
+    if (!g_rt) return false;
+    return g_rt->browser_agent.should_block_url(url, is_bot_worker);
+}
+
+int32_t izanami_register_shared_arena_buffer(void* direct_ptr, size_t capacity) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->browser_agent.register_shared_arena_buffer(direct_ptr, capacity);
+}
+
+// v0.7 C ABI Exports — HKUDS/CLI-Anything & cli-anything-hub
+int32_t izanami_clianything_hub_search(const char* keyword, char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cli_anything.hub_search(keyword, out_json_buf, buf_len);
+}
+
+int32_t izanami_clianything_hub_install(const char* cli_name, char* out_log_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cli_anything.hub_install(cli_name, out_log_buf, buf_len);
+}
+
+int32_t izanami_clianything_generate_harness(const char* target_repo_or_api,
+                                             const char* output_name,
+                                             char* out_log_buf,
+                                             size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cli_anything.generate_harness(target_repo_or_api, output_name, out_log_buf, buf_len);
+}
+
+int32_t izanami_clianything_run_json(const char* cli_binary,
+                                     const char* args_json,
+                                     char* out_result_json,
+                                     size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cli_anything.run_json(cli_binary, args_json, out_result_json, buf_len);
+}
+
+// v0.7 C ABI Exports — Autonomous Research & Self-Improvement Scaler
+int32_t izanami_research_start_mission(const char* topic_or_goal,
+                                       int32_t max_pages,
+                                       bool synthesize_skill_or_cli,
+                                       char* out_mission_id,
+                                       size_t id_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->research_scaler.start_mission(topic_or_goal, max_pages, synthesize_skill_or_cli, out_mission_id, id_len);
+}
+
+int32_t izanami_research_get_status(const char* mission_id, char* out_status_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->research_scaler.get_status(mission_id, out_status_json, buf_len);
+}
+
+void izanami_research_stop_mission(const char* mission_id) {
+    if (!g_rt) return;
+    g_rt->research_scaler.stop_mission(mission_id);
+}
+
+// v0.7 C ABI Exports — Zero-Copy Asset Library
+int32_t izanami_assets_scan_and_index(const char* root_folder, uint32_t* out_total_indexed) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->asset_library.scan_and_index(root_folder, out_total_indexed);
+}
+
+int32_t izanami_assets_query(asset_category_t category,
+                             const char* search_query,
+                             uint32_t top_k,
+                             char* out_json_buf,
+                             size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->asset_library.query(category, search_query, top_k, out_json_buf, buf_len);
+}
+
+int32_t izanami_assets_register_generated(asset_category_t category,
+                                          const char* file_path,
+                                          const char* tags_csv,
+                                          const char* description) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->asset_library.register_generated(category, file_path, tags_csv, description, "Generated");
+}
+
+int32_t izanami_assets_send_to_target(uint32_t asset_id, const char* target_tool) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->asset_library.send_to_target(asset_id, target_tool);
+}
+
+// v0.7 C ABI Exports — Deterministic Multi-Language Code Audit Gate
+int32_t izanami_audit_run(const char* target_path,
+                          const char* language_hint,
+                          char* out_unified_json,
+                          size_t buf_len,
+                          uint32_t* out_critical_count) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->code_auditor.run_audit(target_path, language_hint, out_unified_json, buf_len, out_critical_count);
 }
 
 } // extern "C"
