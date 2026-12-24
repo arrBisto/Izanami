@@ -71,11 +71,149 @@ data class CustomAvatarSkin(
     val filePath: String
 )
 
-enum class RemoteProviderType(val code: Int, val displayName: String, val defaultUrl: String, val defaultModel: String) {
-    OPENAI_COMPAT(0, "OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
-    GEMINI(1, "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash"),
-    ANTHROPIC(2, "Anthropic", "https://api.anthropic.com/v1/messages", "claude-3-5-sonnet-latest"),
-    OPENROUTER(3, "OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4o-mini")
+enum class RemoteProviderType(
+    val code: Int,
+    val displayName: String,
+    val defaultUrl: String,
+    val defaultModel: String,
+    val freeTierModels: List<String>,
+    val tierNote: String,
+    val uncensoredModels: List<String> = emptyList()
+) {
+    GEMINI(
+        1,
+        "Gemini",
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "gemini-2.5-flash",
+        listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemma-3-27b-it"),
+        "Free tier available via Google AI Studio API key"
+    ),
+    OPENROUTER(
+        3,
+        "OpenRouter",
+        "https://openrouter.ai/api/v1/chat/completions",
+        "meta-llama/llama-3.3-70b-instruct:free",
+        listOf(
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "deepseek/deepseek-r1:free",
+            "google/gemma-3-27b-it:free",
+            "qwen/qwen-2.5-coder-32b-instruct:free",
+            "mistralai/mistral-7b-instruct:free"
+        ),
+        "Free (:free) community models with rate limits",
+        listOf(
+            "cognitivecomputations/dolphin-mistral-24b-venice-edition:free",
+            "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+            "cognitivecomputations/dolphin3.0-mistral-24b:free",
+            "nousresearch/hermes-3-llama-3.1-405b",
+            "sao10k/l3-lunaris-8b",
+            "neversleep/llama-3.1-lumimaid-70b",
+            "thedrummer/unslopnemo-12b"
+        )
+    ),
+    GROQ(
+        4,
+        "Groq",
+        "https://api.groq.com/openai/v1/chat/completions",
+        "llama-3.3-70b-versatile",
+        listOf(
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "gemma2-9b-it",
+            "deepseek-r1-distill-llama-70b",
+            "mixtral-8x7b-32768"
+        ),
+        "Fast free tier with daily token/request limits"
+    ),
+    MISTRAL(
+        6,
+        "Mistral",
+        "https://api.mistral.ai/v1/chat/completions",
+        "mistral-small-latest",
+        listOf("mistral-small-latest", "open-mistral-nemo", "codestral-latest"),
+        "Experiment free tier available with API key"
+    ),
+    CEREBRAS(
+        8,
+        "Cerebras",
+        "https://api.cerebras.ai/v1/chat/completions",
+        "llama3.1-8b",
+        listOf("llama3.1-8b", "llama-3.3-70b"),
+        "Free inference tier with rate limits"
+    ),
+    GITHUB_MODELS(
+        10,
+        "GitHub",
+        "https://models.inference.ai.azure.com/chat/completions",
+        "gpt-4o-mini",
+        listOf("gpt-4o-mini", "Meta-Llama-3.1-8B-Instruct", "Phi-3.5-mini-instruct", "Mistral-small"),
+        "Free prototyping tier with GitHub token"
+    ),
+    HUGGINGFACE(
+        9,
+        "HuggingFace",
+        "https://router.huggingface.co/v1/chat/completions",
+        "meta-llama/Llama-3.2-3B-Instruct",
+        listOf("meta-llama/Llama-3.2-3B-Instruct", "Qwen/Qwen2.5-Coder-7B-Instruct", "mistralai/Mistral-7B-Instruct-v0.3"),
+        "Monthly free serverless inference quota",
+        listOf(
+            "cognitivecomputations/dolphin-2.9.4-llama3.1-8b",
+            "NousResearch/Hermes-3-Llama-3.1-8B",
+            "Orenguteng/Llama-3.1-8B-Lexi-Uncensored-V2"
+        )
+    ),
+    TOGETHER(
+        11,
+        "Together",
+        "https://api.together.xyz/v1/chat/completions",
+        "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free",
+        listOf("meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", "deepseek-ai/DeepSeek-R1-Distill-Llama-70B-free"),
+        "Select -Free models available with API key",
+        listOf(
+            "NousResearch/Nous-Hermes-2-Mixtral-8x7B-DPO",
+            "Gryphe/MythoMax-L2-13b"
+        )
+    ),
+    COHERE(
+        7,
+        "Cohere",
+        "https://api.cohere.ai/compatibility/v1/chat/completions",
+        "command-r-08-2024",
+        listOf("command-r-08-2024", "command-r-plus-08-2024", "command-light"),
+        "Trial free API key with rate limits"
+    ),
+    OPENAI_COMPAT(
+        0,
+        "OpenAI",
+        "https://api.openai.com/v1/chat/completions",
+        "gpt-4o-mini",
+        emptyList(),
+        "Paid API tier — enter any supported OpenAI model ID"
+    ),
+    ANTHROPIC(
+        2,
+        "Anthropic",
+        "https://api.anthropic.com/v1/messages",
+        "claude-3-5-sonnet-latest",
+        emptyList(),
+        "Paid API tier — enter any supported Claude model ID"
+    ),
+    DEEPSEEK(
+        5,
+        "DeepSeek",
+        "https://api.deepseek.com/v1/chat/completions",
+        "deepseek-chat",
+        emptyList(),
+        "Metered API — starter credits vary by account"
+    ),
+    CUSTOM(
+        12,
+        "Custom",
+        "",
+        "",
+        emptyList(),
+        "Any OpenAI-compatible endpoint (self-hosted, tunnel, proxy)"
+    )
 }
 
 enum class StemDomain(val code: Int, val label: String) {
@@ -127,12 +265,41 @@ data class AvatarAnchors(
     val mouthWidthRatio: Float = 0.11f
 )
 
+enum class VoiceGender(val code: Int, val label: String, val basePitchHz: Float) {
+    FEMALE(0, "Female", 225f),
+    MALE(1, "Male", 125f)
+}
+
+enum class OrbGestureMode(val code: Int, val label: String, val description: String) {
+    HOLD_TO_TALK(0, "Tap Open • Hold Talk", "Short tap opens app, press & hold talks, drag moves orb"),
+    TAP_TO_TALK(1, "Tap Talk • 2× Open", "Tap toggles talk, double-tap opens app, drag moves orb")
+}
+
+enum class ProjectEntryType(val code: Int, val label: String) {
+    GITHUB_REPO(0, "GitHub"),
+    LOCAL_APP(1, "App"),
+    SCRIPT(2, "Script"),
+    DOCS(3, "Docs")
+}
+
+data class UserProjectItem(
+    val id: String,
+    val name: String,
+    val type: ProjectEntryType,
+    val location: String,
+    val notes: String = ""
+)
+
 data class VoiceConfig(
     val duplexEnabled: Boolean = false,
     val voiceOutputEnabled: Boolean = true,
     val speechRate: Float = 1.0f,
     val pitchShift: Float = 0.0f,
-    val vadSilenceMs: Int = 450
+    val vadSilenceMs: Int = 450,
+    val gender: VoiceGender = VoiceGender.FEMALE,
+    val pressToTalkEnabled: Boolean = true,
+    val orbGestureMode: OrbGestureMode = OrbGestureMode.HOLD_TO_TALK,
+    val holdToTalkDelayMs: Int = 350
 )
 
 data class OnlineTokenStats(
@@ -152,7 +319,8 @@ data class RemoteModelProfile(
     val provider: RemoteProviderType,
     val baseUrl: String,
     val modelName: String,
-    val vaultKeyName: String
+    val vaultKeyName: String,
+    val displayLabel: String = ""
 )
 
 data class ScannedModelItem(
@@ -305,6 +473,12 @@ object NativeIzanamiBridge {
 
     private val _remoteProfiles = MutableStateFlow<List<RemoteModelProfile>>(emptyList())
     val remoteProfiles: StateFlow<List<RemoteModelProfile>> = _remoteProfiles.asStateFlow()
+
+    private val _orbPushToTalk = MutableStateFlow(false)
+    val orbPushToTalk: StateFlow<Boolean> = _orbPushToTalk.asStateFlow()
+
+    private val _userProjects = MutableStateFlow<List<UserProjectItem>>(emptyList())
+    val userProjects: StateFlow<List<UserProjectItem>> = _userProjects.asStateFlow()
 
     private val _gameFrameDeltaPct = MutableStateFlow(0f)
     val gameFrameDeltaPct: StateFlow<Float> = _gameFrameDeltaPct.asStateFlow()
@@ -529,7 +703,8 @@ object NativeIzanamiBridge {
                             provider = prov,
                             baseUrl = o.getString("baseUrl"),
                             modelName = o.getString("model"),
-                            vaultKeyName = o.getString("vaultKey")
+                            vaultKeyName = o.getString("vaultKey"),
+                            displayLabel = o.optString("label", "")
                         )
                     )
                 }
@@ -563,6 +738,41 @@ object NativeIzanamiBridge {
         }
         val savedSkinId = p.getString("active_custom_skin_id", null)
         _activeCustomSkinId.value = savedSkinId?.takeIf { id -> _customSkins.value.any { it.id == id } }
+        // Load persisted voice settings
+        val vGender = VoiceGender.entries.firstOrNull { it.code == p.getInt("voice_gender", 0) } ?: VoiceGender.FEMALE
+        val vGesture = OrbGestureMode.entries.firstOrNull { it.code == p.getInt("orb_gesture_mode", 0) } ?: OrbGestureMode.HOLD_TO_TALK
+        _voiceConfig.value = VoiceConfig(
+            duplexEnabled = p.getBoolean("voice_duplex", false),
+            voiceOutputEnabled = p.getBoolean("voice_output", true),
+            speechRate = p.getFloat("voice_rate", 1.0f),
+            pitchShift = p.getFloat("voice_pitch", 0.0f),
+            vadSilenceMs = p.getInt("voice_vad_ms", 450),
+            gender = vGender,
+            pressToTalkEnabled = p.getBoolean("orb_ptt_enabled", true),
+            orbGestureMode = vGesture,
+            holdToTalkDelayMs = p.getInt("orb_hold_ms", 350)
+        )
+        // Load persisted user projects / GitHub repos
+        p.getString("user_projects_json", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                val list = mutableListOf<UserProjectItem>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val t = ProjectEntryType.entries.firstOrNull { it.code == o.optInt("type", 0) } ?: ProjectEntryType.GITHUB_REPO
+                    list.add(
+                        UserProjectItem(
+                            id = o.getString("id"),
+                            name = o.getString("name"),
+                            type = t,
+                            location = o.optString("location", ""),
+                            notes = o.optString("notes", "")
+                        )
+                    )
+                }
+                _userProjects.value = list
+            }
+        }
         AvatarDisplayMode.entries.forEach { mode ->
             p.getString("anchors_${mode.name}", null)?.let { s ->
                 val parts = s.split(",").mapNotNull { it.toFloatOrNull() }
@@ -1016,6 +1226,53 @@ object NativeIzanamiBridge {
     // v0.3 Voice, Lip-Sync & Avatar Keyer
     fun voiceSetConfig(config: VoiceConfig) {
         _voiceConfig.value = config
+        prefs?.edit()
+            ?.putBoolean("voice_duplex", config.duplexEnabled)
+            ?.putBoolean("voice_output", config.voiceOutputEnabled)
+            ?.putFloat("voice_rate", config.speechRate)
+            ?.putFloat("voice_pitch", config.pitchShift)
+            ?.putInt("voice_vad_ms", config.vadSilenceMs)
+            ?.putInt("voice_gender", config.gender.code)
+            ?.putBoolean("orb_ptt_enabled", config.pressToTalkEnabled)
+            ?.putInt("orb_gesture_mode", config.orbGestureMode.code)
+            ?.putInt("orb_hold_ms", config.holdToTalkDelayMs)
+            ?.apply()
+    }
+
+    fun setOrbPushToTalk(active: Boolean) {
+        _orbPushToTalk.value = active
+        if (active) {
+            _telemetry.value = _telemetry.value.copy(state = AgentVisualState.LISTENING)
+        } else if (_telemetry.value.state == AgentVisualState.LISTENING) {
+            _telemetry.value = _telemetry.value.copy(state = AgentVisualState.IDLE)
+        }
+    }
+
+    private fun persistUserProjects(list: List<UserProjectItem>) {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("id", item.id)
+                    .put("name", item.name)
+                    .put("type", item.type.code)
+                    .put("location", item.location)
+                    .put("notes", item.notes)
+            )
+        }
+        prefs?.edit()?.putString("user_projects_json", arr.toString())?.apply()
+    }
+
+    fun addUserProject(item: UserProjectItem) {
+        val updated = listOf(item) + _userProjects.value.filterNot { it.id == item.id }
+        _userProjects.value = updated
+        persistUserProjects(updated)
+    }
+
+    fun deleteUserProject(id: String) {
+        val updated = _userProjects.value.filterNot { it.id == id }
+        _userProjects.value = updated
+        persistUserProjects(updated)
     }
 
     fun voicePushMicPcm(samples: ShortArray, sampleRateHz: Int) {
@@ -1034,12 +1291,12 @@ object NativeIzanamiBridge {
     }
 
     fun voiceSpeakText(text: String) {
-        if (text.isBlank()) return
+        if (text.isBlank() || !_voiceConfig.value.voiceOutputEnabled) return
         scope.launch {
             val rate = 24000
             val chunk = 384 // 16 ms = 60 FPS lip-sync
             val cfg = _voiceConfig.value
-            val pitch = 210f * (1f + cfg.pitchShift + _soulVector.value.valence * 0.06f)
+            val pitch = cfg.gender.basePitchHz * (1f + cfg.pitchShift + _soulVector.value.valence * 0.06f)
             val totalChunks = (text.length * 1.5f / cfg.speechRate).toInt().coerceIn(22, 95)
             for (c in 0 until totalChunks) {
                 if (interrupted) break
@@ -1265,11 +1522,9 @@ object NativeIzanamiBridge {
     }
 
     // v0.4 Remote Model Profiles & Combined Token Counter
-    fun remoteRegisterProfile(profile: RemoteModelProfile) {
-        val updated = _remoteProfiles.value.filterNot { it.profileId == profile.profileId } + profile
-        _remoteProfiles.value = updated
+    private fun persistRemoteProfiles(list: List<RemoteModelProfile>) {
         val arr = JSONArray()
-        updated.forEach { p ->
+        list.forEach { p ->
             arr.put(
                 JSONObject().apply {
                     put("id", p.profileId)
@@ -1277,10 +1532,26 @@ object NativeIzanamiBridge {
                     put("baseUrl", p.baseUrl)
                     put("model", p.modelName)
                     put("vaultKey", p.vaultKeyName)
+                    put("label", p.displayLabel)
                 }
             )
         }
         prefs?.edit()?.putString("remote_profiles_json", arr.toString())?.apply()
+    }
+
+    fun remoteRegisterProfile(profile: RemoteModelProfile) {
+        val updated = _remoteProfiles.value.filterNot { it.profileId == profile.profileId } + profile
+        _remoteProfiles.value = updated
+        persistRemoteProfiles(updated)
+    }
+
+    fun remoteDeleteProfile(profileId: String) {
+        val updated = _remoteProfiles.value.filterNot { it.profileId == profileId }
+        _remoteProfiles.value = updated
+        persistRemoteProfiles(updated)
+        if (_activeRemoteProfileId.value == profileId) {
+            remoteActivateProfile("")
+        }
     }
 
     fun remoteActivateProfile(profileId: String) {

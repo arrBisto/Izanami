@@ -2,22 +2,35 @@ package com.arrbisto.izanami.ui.tabs
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,9 +43,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.jni.RemoteModelProfile
@@ -42,6 +59,7 @@ import com.arrbisto.izanami.ui.theme.GlassPanel
 import com.arrbisto.izanami.ui.theme.IzanamiPalette
 import com.arrbisto.izanami.ui.theme.PersistentHomeBackBar
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelsTab(
     onBack: () -> Unit,
@@ -52,6 +70,9 @@ fun ModelsTab(
     val remoteProfiles by NativeIzanamiBridge.remoteProfiles.collectAsStateWithLifecycle()
     val activeRemoteId by NativeIzanamiBridge.activeRemoteProfileId.collectAsStateWithLifecycle()
 
+    var showOnline by remember { mutableStateOf(true) }
+    var uncensoredOnly by remember { mutableStateOf(false) }
+
     var folderPath by remember { mutableStateOf(NativeIzanamiBridge.getModelsFolder()) }
     var scanned by remember { mutableStateOf<List<ScannedModelItem>>(emptyList()) }
     var activeLocal by remember { mutableStateOf(NativeIzanamiBridge.getActiveLocalModel()) }
@@ -59,6 +80,8 @@ fun ModelsTab(
     var selectedProvider by remember { mutableStateOf(RemoteProviderType.GEMINI) }
     var modelName by remember { mutableStateOf(RemoteProviderType.GEMINI.defaultModel) }
     var vaultKey by remember { mutableStateOf("gemini_api_key") }
+    var customName by remember { mutableStateOf("") }
+    var customBaseUrl by remember { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -66,159 +89,550 @@ fun ModelsTab(
             .background(IzanamiPalette.AmoledBlack)
             .statusBarsPadding()
     ) {
-        // Pinned Combined Online Token Counter Banner
+        // Combined Online Token Counter across all connected online models (no budget ledger)
         GlassPanel(
-            tint = if (tokenStats.isOverBudget) IzanamiPalette.Crimson else IzanamiPalette.Gold,
+            tint = IzanamiPalette.Gold,
+            cornerRadius = 16,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("COMBINED ONLINE TOKEN LEDGER", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Gold)
-                    OutlinedButton(
-                        onClick = { NativeIzanamiBridge.remoteResetSessionTokens() },
-                        modifier = Modifier.height(48.dp).testTag("models_reset_tokens_button")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "COMBINED ONLINE TOKENS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = IzanamiPalette.Gold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Reset Session", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = "${tokenStats.allTimeTotal}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "total used",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IzanamiPalette.TextSecondary,
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
                     }
+                    Text(
+                        text = "Session: ${tokenStats.sessionTotal} • Connected: ${remoteProfiles.size} online",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IzanamiPalette.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text("Session: ${tokenStats.sessionTotal}", style = MaterialTheme.typography.titleMedium)
-                        Text("P ${tokenStats.sessionPromptTokens} / C ${tokenStats.sessionCompletionTokens}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("All-Time: ${tokenStats.allTimeTotal}", style = MaterialTheme.typography.titleMedium)
-                        Text("Budget ${tokenStats.budgetAlertThreshold}", style = MaterialTheme.typography.bodySmall)
-                    }
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = { NativeIzanamiBridge.remoteResetSessionTokens() },
+                    border = BorderStroke(1.dp, IzanamiPalette.Gold.copy(alpha = 0.55f)),
+                    modifier = Modifier.height(48.dp).testTag("models_reset_tokens_button")
+                ) {
+                    Text("Reset", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Gold)
                 }
             }
+        }
+
+        // Online / Offline Switch directly above the models
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF0C1018))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ModeSwitchSegment(
+                label = "ONLINE",
+                selected = showOnline,
+                accent = IzanamiPalette.Gold,
+                icon = Icons.Filled.Cloud,
+                testTag = "models_switch_online",
+                onClick = { showOnline = true },
+                modifier = Modifier.weight(1f)
+            )
+            ModeSwitchSegment(
+                label = "OFFLINE",
+                selected = !showOnline,
+                accent = IzanamiPalette.Cyan,
+                icon = Icons.Filled.PhoneAndroid,
+                testTag = "models_switch_offline",
+                onClick = { showOnline = false },
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Offline Models (Sticky Single-Slot)", style = MaterialTheme.typography.titleMedium, color = IzanamiPalette.Cyan)
-            OutlinedTextField(
-                value = folderPath,
-                onValueChange = { folderPath = it },
-                label = { Text("GGUF / ONNX Folder") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(
-                    onClick = { scanned = NativeIzanamiBridge.scanModelFolder(folderPath) },
-                    colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Cyan, contentColor = Color.Black),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("models_scan_button")
-                ) {
-                    Text("Scan Folder")
+            if (showOnline) {
+                val totalUncensored = remember {
+                    RemoteProviderType.entries.sumOf { it.uncensoredModels.size }
                 }
-                OutlinedButton(
-                    onClick = {
-                        NativeIzanamiBridge.unloadActiveModel()
-                        activeLocal = ""
-                    },
-                    modifier = Modifier.height(48.dp).testTag("models_unload_button")
+                // Uncensored filter button positioned directly under the Online switch & above API Providers
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (uncensoredOnly) IzanamiPalette.Crimson.copy(alpha = 0.22f) else Color(0xFF0C1018),
+                    border = BorderStroke(
+                        if (uncensoredOnly) 1.5.dp else 1.dp,
+                        if (uncensoredOnly) IzanamiPalette.Crimson else IzanamiPalette.Crimson.copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clickable {
+                            val next = !uncensoredOnly
+                            uncensoredOnly = next
+                            if (next && selectedProvider.uncensoredModels.isEmpty() && selectedProvider != RemoteProviderType.CUSTOM) {
+                                val firstWithModels = RemoteProviderType.entries.firstOrNull { it.uncensoredModels.isNotEmpty() }
+                                if (firstWithModels != null) {
+                                    selectedProvider = firstWithModels
+                                    modelName = firstWithModels.uncensoredModels.first()
+                                    vaultKey = "${firstWithModels.name.lowercase()}_api_key"
+                                }
+                            } else if (!next && selectedProvider != RemoteProviderType.CUSTOM) {
+                                modelName = selectedProvider.defaultModel
+                            }
+                        }
+                        .testTag("models_uncensored_toggle")
                 ) {
-                    Text("Unload")
-                }
-            }
-
-            if (scanned.isEmpty()) {
-                Text("No models scanned yet. Active local: ${activeLocal.ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall)
-            } else {
-                scanned.forEach { m ->
-                    val isActive = activeLocal == m.path && activeRemoteId.isEmpty()
-                    Surface(
-                        onClick = {
-                            NativeIzanamiBridge.selectActiveModel(m.path, m.mmproj)
-                            activeLocal = m.path
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isActive) IzanamiPalette.Emerald.copy(alpha = 0.16f) else Color(0xFF0E1218),
-                        border = BorderStroke(1.dp, if (isActive) IzanamiPalette.Emerald else IzanamiPalette.BorderSpec),
-                        modifier = Modifier.fillMaxWidth()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(m.name, style = MaterialTheme.typography.titleSmall)
-                            Text("role=${m.role} • mmproj=${m.mmproj.substringAfterLast('/').ifBlank { "none" }}", style = MaterialTheme.typography.bodySmall)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.LockOpen,
+                                contentDescription = "Uncensored models",
+                                tint = if (uncensoredOnly) IzanamiPalette.Crimson else IzanamiPalette.TextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "UNCENSORED",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (uncensoredOnly) Color(0xFFFF8A9D) else IzanamiPalette.TextPrimary
+                            )
+                        }
+                        Text(
+                            text = if (uncensoredOnly) "ON • $totalUncensored MODELS" else "SHOW ($totalUncensored)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (uncensoredOnly) IzanamiPalette.Crimson else IzanamiPalette.TextSecondary
+                        )
+                    }
+                }
+
+                // ONLINE ONLY: API Providers + Free Tier / Uncensored Models + Custom Provider
+                Text(
+                    text = if (uncensoredOnly) "API Providers (Uncensored)" else "API Providers (Vault-Linked)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (uncensoredOnly) IzanamiPalette.Crimson else IzanamiPalette.Gold
+                )
+
+                val visibleProviders = remember(uncensoredOnly) {
+                    if (uncensoredOnly) {
+                        RemoteProviderType.entries.filter { it.uncensoredModels.isNotEmpty() || it == RemoteProviderType.CUSTOM }
+                    } else {
+                        RemoteProviderType.entries
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    visibleProviders.forEach { provider ->
+                        val isSelected = selectedProvider == provider
+                        val accent = if (uncensoredOnly) IzanamiPalette.Crimson else IzanamiPalette.Gold
+                        val badgeText = if (uncensoredOnly) {
+                            if (provider.uncensoredModels.isNotEmpty()) "${provider.uncensoredModels.size}" else null
+                        } else {
+                            if (provider.freeTierModels.isNotEmpty()) "FREE" else null
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) accent.copy(alpha = 0.22f) else Color(0xFF0D1119),
+                            border = BorderStroke(
+                                if (isSelected) 1.8.dp else 1.dp,
+                                if (isSelected) accent else IzanamiPalette.BorderSpec
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clickable {
+                                    selectedProvider = provider
+                                    if (provider != RemoteProviderType.CUSTOM) {
+                                        modelName = if (uncensoredOnly && provider.uncensoredModels.isNotEmpty()) {
+                                            provider.uncensoredModels.first()
+                                        } else {
+                                            provider.defaultModel
+                                        }
+                                        vaultKey = "${provider.name.lowercase()}_api_key"
+                                    } else {
+                                        modelName = ""
+                                        vaultKey = "custom_api_key"
+                                    }
+                                }
+                                .testTag("provider_chip_${provider.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = provider.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) accent else IzanamiPalette.TextPrimary
+                                )
+                                if (badgeText != null) {
+                                    val badgeColor = if (uncensoredOnly) IzanamiPalette.Crimson else IzanamiPalette.Emerald
+                                    Text(
+                                        text = badgeText,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = badgeColor,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(badgeColor.copy(alpha = 0.16f))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(4.dp))
-            Text("Online API Providers (Vault-Linked)", style = MaterialTheme.typography.titleMedium, color = IzanamiPalette.Gold)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RemoteProviderType.entries.forEach { p ->
-                    FilterChip(
-                        selected = selectedProvider == p,
-                        onClick = {
-                            selectedProvider = p
-                            modelName = p.defaultModel
-                            vaultKey = "${p.name.lowercase()}_api_key"
-                        },
-                        label = { Text(p.displayName, style = MaterialTheme.typography.labelMedium) }
-                    )
-                }
-            }
-            OutlinedTextField(
-                value = modelName,
-                onValueChange = { modelName = it },
-                label = { Text("Model Name") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            OutlinedTextField(
-                value = vaultKey,
-                onValueChange = { vaultKey = it },
-                label = { Text("Vault Key Handle ({{VAULT:name}})") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            Button(
-                onClick = {
-                    val id = "${selectedProvider.name.lowercase()}_${modelName.take(12)}"
-                    NativeIzanamiBridge.remoteRegisterProfile(
-                        RemoteModelProfile(id, selectedProvider, selectedProvider.defaultUrl, modelName, vaultKey)
-                    )
-                    NativeIzanamiBridge.remoteActivateProfile(id)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Gold, contentColor = Color.Black),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("models_add_remote_button")
-            ) {
-                Text("Add & Activate Remote Profile")
-            }
-
-            remoteProfiles.forEach { rp ->
-                val isAct = rp.profileId == activeRemoteId
+                // Selected Provider details & Free-Tier / Uncensored Model picker
+                val modelsToShow = if (uncensoredOnly) selectedProvider.uncensoredModels else selectedProvider.freeTierModels
+                val cardAccent = if (uncensoredOnly) IzanamiPalette.Crimson else IzanamiPalette.Gold
                 Surface(
-                    onClick = { NativeIzanamiBridge.remoteActivateProfile(if (isAct) "" else rp.profileId) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isAct) IzanamiPalette.Gold.copy(alpha = 0.16f) else Color(0xFF0E1218),
-                    border = BorderStroke(1.dp, if (isAct) IzanamiPalette.Gold else IzanamiPalette.BorderSpec),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF0B0F17),
+                    border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.38f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${rp.provider.displayName} • ${rp.modelName}", style = MaterialTheme.typography.titleSmall)
-                            Text("Key handle: {{VAULT:${rp.vaultKeyName}}}", style = MaterialTheme.typography.bodySmall)
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (uncensoredOnly) {
+                                    "${selectedProvider.displayName} • Uncensored Models"
+                                } else {
+                                    "${selectedProvider.displayName} • Free Tier Models"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (modelsToShow.isNotEmpty()) {
+                                    if (uncensoredOnly) Color(0xFFFF8A9D) else IzanamiPalette.Emerald
+                                } else IzanamiPalette.TextPrimary
+                            )
+                            Text(
+                                text = if (modelsToShow.isNotEmpty()) "${modelsToShow.size} listed" else "BYO key",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = IzanamiPalette.TextSecondary
+                            )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (isAct) "ACTIVE" else "USE", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Gold)
+                        Text(
+                            text = if (uncensoredOnly) {
+                                if (modelsToShow.isNotEmpty()) {
+                                    "Community less-restricted / uncensored weights hosted via ${selectedProvider.displayName}"
+                                } else {
+                                    "Enter any uncensored or self-hosted model ID using your Custom endpoint."
+                                }
+                            } else {
+                                selectedProvider.tierNote
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IzanamiPalette.TextSecondary
+                        )
+                        if (modelsToShow.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                modelsToShow.forEach { mId ->
+                                    val picked = modelName == mId
+                                    FilterChip(
+                                        selected = picked,
+                                        onClick = { modelName = mId },
+                                        label = {
+                                            Text(
+                                                text = mId,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("model_chip_${mId.take(18)}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Custom provider extra fields
+                if (selectedProvider == RemoteProviderType.CUSTOM) {
+                    OutlinedTextField(
+                        value = customName,
+                        onValueChange = { customName = it },
+                        label = { Text("Custom Provider Name") },
+                        placeholder = { Text("e.g. Ollama Cloud, xAI, Fireworks") },
+                        modifier = Modifier.fillMaxWidth().testTag("custom_provider_name_input"),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = customBaseUrl,
+                        onValueChange = { customBaseUrl = it },
+                        label = { Text("API Endpoint Base URL") },
+                        placeholder = { Text("https://api.example.com/v1/chat/completions") },
+                        modifier = Modifier.fillMaxWidth().testTag("custom_provider_url_input"),
+                        singleLine = true
+                    )
+                }
+
+                OutlinedTextField(
+                    value = modelName,
+                    onValueChange = { modelName = it },
+                    label = { Text("Model Name") },
+                    modifier = Modifier.fillMaxWidth().testTag("models_name_input"),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = vaultKey,
+                    onValueChange = { vaultKey = it },
+                    label = { Text("Vault Key Handle ({{VAULT:name}})") },
+                    modifier = Modifier.fillMaxWidth().testTag("models_vault_key_input"),
+                    singleLine = true
+                )
+
+                val canAdd = modelName.isNotBlank() &&
+                    (selectedProvider != RemoteProviderType.CUSTOM || customBaseUrl.isNotBlank())
+
+                Button(
+                    onClick = {
+                        val effectiveLabel = if (selectedProvider == RemoteProviderType.CUSTOM) {
+                            customName.trim().ifEmpty { "Custom" }
+                        } else selectedProvider.displayName
+                        val effectiveUrl = if (selectedProvider == RemoteProviderType.CUSTOM) {
+                            customBaseUrl.trim()
+                        } else selectedProvider.defaultUrl
+                        val cleanModel = modelName.trim()
+                        val id = "${effectiveLabel.lowercase().replace(" ", "_")}_${cleanModel.take(14)}"
+                        NativeIzanamiBridge.remoteRegisterProfile(
+                            RemoteModelProfile(
+                                profileId = id,
+                                provider = selectedProvider,
+                                baseUrl = effectiveUrl,
+                                modelName = cleanModel,
+                                vaultKeyName = vaultKey.trim(),
+                                displayLabel = effectiveLabel
+                            )
+                        )
+                        NativeIzanamiBridge.remoteActivateProfile(id)
+                    },
+                    enabled = canAdd,
+                    colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Gold, contentColor = Color.Black),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("models_add_remote_button")
+                ) {
+                    Text("Connect & Activate Online Model", fontWeight = FontWeight.Bold)
+                }
+
+                if (remoteProfiles.isNotEmpty()) {
+                    Text(
+                        text = "Connected Online Models (${remoteProfiles.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = IzanamiPalette.Gold
+                    )
+                    remoteProfiles.forEach { rp ->
+                        val isAct = rp.profileId == activeRemoteId
+                        val providerLabel = rp.displayLabel.ifBlank { rp.provider.displayName }
+                        Surface(
+                            onClick = { NativeIzanamiBridge.remoteActivateProfile(if (isAct) "" else rp.profileId) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isAct) IzanamiPalette.Gold.copy(alpha = 0.16f) else Color(0xFF0E1218),
+                            border = BorderStroke(1.dp, if (isAct) IzanamiPalette.Gold else IzanamiPalette.BorderSpec),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("$providerLabel • ${rp.modelName}", style = MaterialTheme.typography.titleSmall)
+                                    Text("Key: {{VAULT:${rp.vaultKeyName}}}", style = MaterialTheme.typography.bodySmall, color = IzanamiPalette.TextSecondary)
+                                }
+                                Text(
+                                    text = if (isAct) "ACTIVE" else "USE",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isAct) IzanamiPalette.Emerald else IzanamiPalette.Gold,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+                                IconButton(
+                                    onClick = { NativeIzanamiBridge.remoteDeleteProfile(rp.profileId) },
+                                    modifier = Modifier.testTag("delete_remote_${rp.profileId}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = "Remove ${rp.modelName}",
+                                        tint = IzanamiPalette.Crimson.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // OFFLINE ONLY: Local GGUF / ONNX folder scanner & sticky slot
+                Text(
+                    text = "Offline Models (Local Device)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = IzanamiPalette.Cyan
+                )
+                OutlinedTextField(
+                    value = folderPath,
+                    onValueChange = { folderPath = it },
+                    label = { Text("GGUF / ONNX Folder") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { scanned = NativeIzanamiBridge.scanModelFolder(folderPath) },
+                        colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Cyan, contentColor = Color.Black),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("models_scan_button")
+                    ) {
+                        Text("Scan Folder", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            NativeIzanamiBridge.unloadActiveModel()
+                            activeLocal = ""
+                        },
+                        modifier = Modifier.height(48.dp).testTag("models_unload_button")
+                    ) {
+                        Text("Unload")
+                    }
+                }
+
+                if (scanned.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF0A0E15),
+                        border = BorderStroke(1.dp, IzanamiPalette.Cyan.copy(alpha = 0.30f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No offline models scanned yet. Active local: ${activeLocal.ifBlank { "none" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IzanamiPalette.TextSecondary,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    scanned.forEach { m ->
+                        val isActive = activeLocal == m.path && activeRemoteId.isEmpty()
+                        Surface(
+                            onClick = {
+                                NativeIzanamiBridge.remoteActivateProfile("")
+                                NativeIzanamiBridge.selectActiveModel(m.path, m.mmproj)
+                                activeLocal = m.path
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isActive) IzanamiPalette.Emerald.copy(alpha = 0.16f) else Color(0xFF0E1218),
+                            border = BorderStroke(1.dp, if (isActive) IzanamiPalette.Emerald else IzanamiPalette.BorderSpec),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(m.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "role=${m.role} • mmproj=${m.mmproj.substringAfterLast('/').ifBlank { "none" }}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = IzanamiPalette.TextSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        PersistentHomeBackBar("Models & Tokens", Color(0xFF40C4FF), onBack, onHome)
+        PersistentHomeBackBar("Models", Color(0xFF40C4FF), onBack, onHome)
+    }
+}
+
+@Composable
+private fun ModeSwitchSegment(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) accent.copy(alpha = 0.22f) else Color.Transparent,
+        border = if (selected) BorderStroke(1.5.dp, accent) else null,
+        modifier = modifier
+            .height(48.dp)
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) accent else IzanamiPalette.TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) accent else IzanamiPalette.TextSecondary
+            )
+        }
     }
 }

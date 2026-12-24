@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Terminal
@@ -132,7 +134,7 @@ fun FrostedLauncherScreen(
         CyberTileSpec("models", "MODELS", "[READY]", Icons.Filled.Memory, Color(0xFFFF2E5B), "models"),
         CyberTileSpec("orb_skin", "ORB SKIN", "[${avatarMode.label.uppercase()}]", Icons.Filled.FaceRetouchingNatural, Color(0xFF00E5FF), "orb_skin"),
 
-        CyberTileSpec("projects", "PROJECTS", "[ACTIVE]", Icons.Filled.FolderOpen, Color(0xFFB24BFF), "projects"),
+        CyberTileSpec("re_lab", "RE LAB", "[REA]", Icons.Filled.Science, Color(0xFFB24BFF), "re_lab"),
         CyberTileSpec("bot_lab", "BOT STUDIO", "[CONFIG]", Icons.Filled.SmartToy, Color(0xFFFFC400), "bot_lab"),
         CyberTileSpec("terminal", "SANDBOX", "[PROOT]", Icons.Filled.Terminal, Color(0xFFFF2E93), "terminal"),
 
@@ -150,7 +152,10 @@ fun FrostedLauncherScreen(
 
         CyberTileSpec("game_lab", "GAME LAB", "[VISION]", Icons.Filled.SportsEsports, Color(0xFFFF4757), "game_lab"),
         CyberTileSpec("vscodroid", "VSCODROID", "[IDE]", Icons.Filled.Code, Color(0xFF2F9BFF), "vscodroid"),
-        CyberTileSpec("soul", "SOUL", "[MATRIX]", Icons.Filled.Tune, Color(0xFF4FFFE0), "soul")
+        CyberTileSpec("soul", "SOUL", "[MATRIX]", Icons.Filled.Tune, Color(0xFF4FFFE0), "soul"),
+
+        CyberTileSpec("projects", "PROJECTS", "[REPOS]", Icons.Filled.FolderOpen, Color(0xFF5E9BFF), "projects"),
+        CyberTileSpec("voice", "VOICE", "[TALK]", Icons.Filled.RecordVoiceOver, Color(0xFF00E5A3), "voice")
     )
 
     val mergedTiles = builtIn + dynamicTiles.map {

@@ -55,7 +55,7 @@ fun ProjectsReposTab(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Projects, Craft & CI", style = MaterialTheme.typography.headlineSmall, color = IzanamiPalette.Slate)
+            Text("RE Lab • Reverse Eng & CI", style = MaterialTheme.typography.headlineSmall, color = IzanamiPalette.Slate)
             OutlinedTextField(
                 value = targetPath,
                 onValueChange = { targetPath = it },
@@ -109,6 +109,6 @@ fun ProjectsReposTab(
                 }
             }
         }
-        PersistentHomeBackBar("Projects & CI", IzanamiPalette.Slate, onBack, onHome)
+        PersistentHomeBackBar("RE Lab", IzanamiPalette.Slate, onBack, onHome)
     }
 }

@@ -37,12 +37,14 @@ import com.arrbisto.izanami.ui.tabs.MathsPhysicsAstroTab
 import com.arrbisto.izanami.ui.tabs.ModelsTab
 import com.arrbisto.izanami.ui.tabs.OrbSkinTab
 import com.arrbisto.izanami.ui.tabs.PluginsManagerTab
+import com.arrbisto.izanami.ui.tabs.ProjectsHubTab
 import com.arrbisto.izanami.ui.tabs.ProjectsReposTab
 import com.arrbisto.izanami.ui.tabs.ScratchPadTab
 import com.arrbisto.izanami.ui.tabs.SkillsTab
 import com.arrbisto.izanami.ui.tabs.SoulTunerTab
 import com.arrbisto.izanami.ui.tabs.TerminalSandboxTab
 import com.arrbisto.izanami.ui.tabs.VaultTab
+import com.arrbisto.izanami.ui.tabs.VoiceSettingsTab
 import com.arrbisto.izanami.ui.tabs.VscodroidIdeTab
 import com.arrbisto.izanami.ui.theme.AmoledGlassTheme
 import com.arrbisto.izanami.ui.wizard.SetupWizardScreen
@@ -172,7 +174,18 @@ private fun IzanamiRootApp(
             route == "game_copilot" -> GameCopilotTab(onBack = { pop() }, onHome = { goHome() })
             route == "vscodroid" -> VscodroidIdeTab(onBack = { pop() }, onHome = { goHome() })
             route == "plugins" -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
-            route == "projects" -> ProjectsReposTab(onBack = { pop() }, onHome = { goHome() })
+            route == "re_lab" -> ProjectsReposTab(onBack = { pop() }, onHome = { goHome() })
+            route == "projects" -> ProjectsHubTab(
+                onOpenIde = { navigate("vscodroid") },
+                onOpenReLab = { navigate("re_lab") },
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
+            route == "voice" -> VoiceSettingsTab(
+                onToggleDuplexService = onToggleDuplex,
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
             route.startsWith("plugin/") -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             else -> FrostedLauncherScreen(onOpenRoute = { navigate(it) }, onStartOverlay = onStartOverlay)
         }
