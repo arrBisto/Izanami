@@ -48,7 +48,7 @@ import com.arrbisto.izanami.ui.tabs.OrbSkinTab
 import com.arrbisto.izanami.ui.tabs.PhysicsShaderSandboxTab
 import com.arrbisto.izanami.ui.tabs.PluginsManagerTab
 import com.arrbisto.izanami.ui.tabs.ProjectsHubTab
-import com.arrbisto.izanami.ui.tabs.ProjectsReposTab
+import com.arrbisto.izanami.ui.tabs.ReLabHubScreen
 import com.arrbisto.izanami.ui.tabs.ResearchScalerTab
 import com.arrbisto.izanami.ui.tabs.ScratchPadTab
 import com.arrbisto.izanami.ui.tabs.SkillsTab
@@ -58,6 +58,15 @@ import com.arrbisto.izanami.ui.tabs.UniversalGotchasTab
 import com.arrbisto.izanami.ui.tabs.VaultTab
 import com.arrbisto.izanami.ui.tabs.VoiceSettingsTab
 import com.arrbisto.izanami.ui.tabs.VscodroidIdeTab
+import com.arrbisto.izanami.ui.tabs.relab.ReApkBinaryScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReAssetRipperScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReCliGeneratorScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReCodeAuditScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReCraftRebuildScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReDisasmSliceScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReEvidenceHexScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReGithubCiScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReLabTargetStore
 import com.arrbisto.izanami.ui.theme.AmoledGlassTheme
 import com.arrbisto.izanami.ui.wizard.SetupWizardScreen
 
@@ -199,7 +208,31 @@ private fun IzanamiRootApp(
             route == "physics_shader_sandbox" -> PhysicsShaderSandboxTab(onBack = { pop() }, onHome = { goHome() })
             route == "vscodroid" -> VscodroidIdeTab(onBack = { pop() }, onHome = { goHome() })
             route == "plugins" -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
-            route == "re_lab" -> ProjectsReposTab(onBack = { pop() }, onHome = { goHome() })
+            route == "re_lab" -> ReLabHubScreen(
+                onOpenSubRoute = { navigate(it) },
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
+            route == ReLabTargetStore.ROUTE_APK -> ReApkBinaryScreen(onBack = { pop() }, onHome = { goHome() })
+            route == ReLabTargetStore.ROUTE_EVIDENCE_HEX -> ReEvidenceHexScreen(onBack = { pop() }, onHome = { goHome() })
+            route == ReLabTargetStore.ROUTE_DISASM -> ReDisasmSliceScreen(onBack = { pop() }, onHome = { goHome() })
+            route == ReLabTargetStore.ROUTE_CRAFT -> ReCraftRebuildScreen(
+                onOpenVscodroid = { navigate("vscodroid") },
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
+            route == ReLabTargetStore.ROUTE_AUDIT -> ReCodeAuditScreen(
+                onOpenChat = { navigate("chat") },
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
+            route == ReLabTargetStore.ROUTE_RIPPER -> ReAssetRipperScreen(
+                onOpenAssets = { navigate("assets") },
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
+            route == ReLabTargetStore.ROUTE_CLI_GEN -> ReCliGeneratorScreen(onBack = { pop() }, onHome = { goHome() })
+            route == ReLabTargetStore.ROUTE_GITHUB_CI -> ReGithubCiScreen(onBack = { pop() }, onHome = { goHome() })
             route == "projects" -> ProjectsHubTab(
                 onOpenIde = { navigate("vscodroid") },
                 onOpenReLab = { navigate("re_lab") },

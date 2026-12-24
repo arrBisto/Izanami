@@ -5,14 +5,38 @@
 
 namespace izanami {
 
+namespace {
+constexpr const char* kReLabSubRoutes[] = {
+    "relab/apk",
+    "relab/evidence_hex",
+    "relab/disasm",
+    "relab/craft",
+    "relab/audit",
+    "relab/ripper",
+    "relab/cli_gen",
+    "relab/github_ci"
+};
+} // namespace
+
 SelfController::SelfController(SecurityVault& vault) noexcept : vault_(vault) {}
 
 void SelfController::set_navigate_callback(on_navigate_internal_fn cb) noexcept {
     on_navigate_ = cb;
 }
 
+bool SelfController::is_registered_relab_route(const char* route) noexcept {
+    if (!route) return false;
+    for (const char* r : kReLabSubRoutes) {
+        if (std::strcmp(route, r) == 0) return true;
+    }
+    return false;
+}
+
 int32_t SelfController::open_tab(const char* route, const char* payload_json) const noexcept {
-    if (!route) return IZANAMI_ERR_INVALID_ARG;
+    if (!route || route[0] == '\0') return IZANAMI_ERR_INVALID_ARG;
+    if (std::strncmp(route, "relab/", 6) == 0 && !is_registered_relab_route(route)) {
+        return IZANAMI_ERR_INVALID_ARG;
+    }
     if (on_navigate_) {
         on_navigate_(route, payload_json ? payload_json : "{}");
     }

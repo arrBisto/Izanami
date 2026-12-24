@@ -18,6 +18,7 @@ public:
                                        const char* workflow_file,
                                        char* out_status_json,
                                        size_t buf_len) const noexcept;
+    static bool is_registered_relab_route(const char* route) noexcept;
 
 private:
     SecurityVault& vault_;
