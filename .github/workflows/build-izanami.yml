@@ -1,0 +1,39 @@
+name: Build Izanami Android APK
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.0.12077973 cmake;3.24.1 platforms;android-35 build-tools;35.0.0'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            app/.cxx
+          key: ${{ runner.os }}-ndk27-${{ hashFiles('**/CMakeLists.txt', '**/*.gradle.kts') }}
+      - run: chmod +x gradlew
+      - name: Build arm64-v8a Core & APK
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
+        run: ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: izanami-rog5s-arm64
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14

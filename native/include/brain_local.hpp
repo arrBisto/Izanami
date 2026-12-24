@@ -1,0 +1,63 @@
+#pragma once
+#include "exclusive_scheduler.hpp"
+#include "izanami_c_abi.h"
+#include "soul_matrix.hpp"
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+struct llama_model;
+struct llama_context;
+struct llama_grammar;
+
+namespace izanami {
+
+class BrainLocal {
+public:
+    BrainLocal(ExclusiveScheduler& scheduler, SoulMatrix& soul) noexcept;
+    ~BrainLocal() noexcept;
+
+    BrainLocal(const BrainLocal&) = delete;
+    BrainLocal& operator=(const BrainLocal&) = delete;
+
+    void set_callbacks(const izanami_host_callbacks_t& callbacks) noexcept;
+    int32_t load_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx) noexcept;
+    void unload_model() noexcept;
+
+    int32_t generate(const char* slot1_kernel,
+                     const char* slot2_blueprint,
+                     const char* slot3_swap_frame,
+                     const char* user_prompt,
+                     bool agent_ui_mode,
+                     std::string* out_full_response) noexcept;
+
+    void interrupt() noexcept;
+    bool is_model_loaded() const noexcept;
+    float last_kv_reuse_pct() const noexcept;
+    float last_tokens_per_sec() const noexcept;
+    std::string active_model_path() const noexcept;
+
+    static const char* ui_agent_bnf_grammar() noexcept;
+
+private:
+    size_t compute_unchanged_prefix_bytes(const std::string& next_prompt) const noexcept;
+
+    ExclusiveScheduler& scheduler_;
+    SoulMatrix& soul_;
+    izanami_host_callbacks_t callbacks_{};
+    mutable std::mutex mutex_;
+    llama_model* model_ = nullptr;
+    llama_context* ctx_ = nullptr;
+    int32_t n_ctx_ = 4096;
+    std::string model_path_;
+    std::string mmproj_path_;
+    std::string last_prompt_snapshot_;
+    std::atomic<bool> interrupted_{false};
+    std::atomic<float> kv_reuse_pct_{0.0f};
+    std::atomic<float> tokens_per_sec_{0.0f};
+};
+
+} // namespace izanami

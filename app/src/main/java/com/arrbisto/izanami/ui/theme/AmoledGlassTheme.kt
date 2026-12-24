@@ -1,0 +1,563 @@
+package com.arrbisto.izanami.ui.theme
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.arrbisto.izanami.jni.AgentVisualState
+import com.arrbisto.izanami.jni.AvatarAnchors
+import com.arrbisto.izanami.jni.AvatarDisplayMode
+import com.arrbisto.izanami.jni.AvatarMorph
+import com.arrbisto.izanami.jni.NativeIzanamiBridge
+import com.example.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+object IzanamiPalette {
+    val AmoledBlack = Color(0xFF000000)
+    val GlassSurface = Color(0xFF0A0C10)
+    val Emerald = Color(0xFF00E676)
+    val Crimson = Color(0xFFFF1744)
+    val Cyan = Color(0xFF00E5FF)
+    val Lime = Color(0xFFAEEA00)
+    val Teal = Color(0xFF1DE9B6)
+    val Orange = Color(0xFFFF6D00)
+    val Ruby = Color(0xFFD50000)
+    val Magenta = Color(0xFFF50057)
+    val Gold = Color(0xFFFFD600)
+    val Violet = Color(0xFFAA00FF)
+    val Cobalt = Color(0xFF2979FF)
+    val Indigo = Color(0xFF3D5AFE)
+    val Slate = Color(0xFF78909C)
+    val TextPrimary = Color(0xFFF2F5F8)
+    val TextSecondary = Color(0xFF9EA7B3)
+    val BorderSpec = Color(0x33FFFFFF)
+}
+
+val SpaceGroteskFamily = FontFamily(
+    Font(R.font.space_grotesk, FontWeight.Normal),
+    Font(R.font.space_grotesk, FontWeight.Medium),
+    Font(R.font.space_grotesk, FontWeight.Bold)
+)
+
+val JetBrainsMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
+)
+
+val IzanamiTypography = Typography(
+    displaySmall = TextStyle(fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 32.sp, color = IzanamiPalette.TextPrimary),
+    headlineSmall = TextStyle(fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp, color = IzanamiPalette.TextPrimary),
+    titleMedium = TextStyle(fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp, color = IzanamiPalette.TextPrimary),
+    titleSmall = TextStyle(fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 18.sp, color = IzanamiPalette.TextPrimary),
+    bodyMedium = TextStyle(fontFamily = SpaceGroteskFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, color = IzanamiPalette.TextPrimary),
+    bodySmall = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp, color = IzanamiPalette.TextSecondary),
+    labelMedium = TextStyle(fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, color = IzanamiPalette.TextPrimary)
+)
+
+private val IzanamiDarkScheme = darkColorScheme(
+    primary = IzanamiPalette.Emerald,
+    secondary = IzanamiPalette.Cyan,
+    tertiary = IzanamiPalette.Crimson,
+    background = IzanamiPalette.AmoledBlack,
+    surface = IzanamiPalette.GlassSurface,
+    surfaceVariant = Color(0xFF12161E),
+    onPrimary = Color(0xFF000000),
+    onSecondary = Color(0xFF000000),
+    onBackground = IzanamiPalette.TextPrimary,
+    onSurface = IzanamiPalette.TextPrimary,
+    onSurfaceVariant = IzanamiPalette.TextSecondary,
+    error = IzanamiPalette.Crimson
+)
+
+@Composable
+fun AmoledGlassTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = IzanamiDarkScheme,
+        typography = IzanamiTypography,
+        content = content
+    )
+}
+
+@Composable
+fun GlassPanel(
+    modifier: Modifier = Modifier,
+    tint: Color = IzanamiPalette.Cyan,
+    cornerRadius: Int = 20,
+    content: @Composable () -> Unit
+) {
+    val shape = RoundedCornerShape(cornerRadius.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(tint.copy(alpha = 0.12f), Color(0xFF090B0F).copy(alpha = 0.92f))
+                )
+            )
+            .border(BorderStroke(1.dp, tint.copy(alpha = 0.32f)), shape)
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun GlassTileCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: String? = null
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(tint.copy(alpha = 0.18f), Color(0xFF090B0F).copy(alpha = 0.94f))
+                )
+            )
+            .border(BorderStroke(1.dp, tint.copy(alpha = 0.42f)), shape)
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+            .padding(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(tint.copy(alpha = 0.18f))
+                        .border(1.dp, tint.copy(alpha = 0.50f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = tint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                if (!badge.isNullOrBlank()) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tint,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(tint.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IzanamiPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PersistentHomeBackBar(
+    currentTitle: String,
+    accent: Color,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Color(0xE6000000))
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            onClick = onBack,
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xFF101319),
+            border = BorderStroke(1.dp, IzanamiPalette.BorderSpec),
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("nav_back_pill")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Back", style = MaterialTheme.typography.titleSmall)
+            }
+        }
+
+        Text(
+            text = currentTitle.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+        )
+
+        Surface(
+            onClick = onHome,
+            shape = RoundedCornerShape(24.dp),
+            color = accent.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .height(48.dp)
+                .testTag("nav_home_pill")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Home,
+                    contentDescription = "Home",
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Home", style = MaterialTheme.typography.titleSmall, color = accent)
+            }
+        }
+    }
+}
+
+object AvatarBitmapCache {
+    private val cache = mutableMapOf<String, ImageBitmap>()
+
+    suspend fun getKeyedDrawable(context: Context, mode: AvatarDisplayMode): ImageBitmap? {
+        val effectiveMode = if (mode == AvatarDisplayMode.ORB) AvatarDisplayMode.BUST else mode
+        val key = "res_${effectiveMode.name}"
+        cache[key]?.let { return it }
+        return withContext(Dispatchers.Default) {
+            val resId = when (effectiveMode) {
+                AvatarDisplayMode.BUST, AvatarDisplayMode.ORB -> R.drawable.izanami_bust
+                AvatarDisplayMode.FULL_BODY -> R.drawable.izanami_full_body
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+            val raw = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@withContext null
+            val keyed = NativeIzanamiBridge.avatarKeyCheckerboardBitmap(raw)
+            val img = keyed.asImageBitmap()
+            cache[key] = img
+            img
+        }
+    }
+
+    suspend fun setCustomFromUri(context: Context, mode: AvatarDisplayMode, uri: Uri): ImageBitmap? {
+        val effectiveMode = if (mode == AvatarDisplayMode.ORB) AvatarDisplayMode.BUST else mode
+        return withContext(Dispatchers.Default) {
+            val raw: Bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val src = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = true
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+            }
+            val scaled = if (raw.width > 768) {
+                val h = (raw.height * 768f / raw.width).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(raw, 768, h, true)
+            } else raw
+            val keyed = NativeIzanamiBridge.avatarKeyCheckerboardBitmap(scaled).asImageBitmap()
+            cache["res_${effectiveMode.name}"] = keyed
+            keyed
+        }
+    }
+}
+
+@Composable
+fun IzanamiAvatarCanvas(
+    mode: AvatarDisplayMode,
+    morph: AvatarMorph,
+    anchors: AvatarAnchors,
+    modifier: Modifier = Modifier,
+    overrideBitmap: ImageBitmap? = null,
+    isTalkingOverride: Boolean? = null,
+    cropPortrait: Boolean = false
+) {
+    val context = LocalContext.current
+    val effectiveMode = if (mode == AvatarDisplayMode.ORB) AvatarDisplayMode.BUST else mode
+    var keyedBitmap by remember(effectiveMode) { mutableStateOf<ImageBitmap?>(null) }
+    val smoothJaw by animateFloatAsState(targetValue = morph.jawOpen, animationSpec = spring(stiffness = 650f), label = "jaw")
+    val smoothGlow by animateFloatAsState(targetValue = morph.eyeGlow, animationSpec = spring(stiffness = 400f), label = "glow")
+
+    val streamingSpeech by NativeIzanamiBridge.streamingSpeech.collectAsStateWithLifecycle()
+    val telemetry by NativeIzanamiBridge.telemetry.collectAsStateWithLifecycle()
+    val isTalking = isTalkingOverride ?: (
+        smoothJaw > 0.05f ||
+            streamingSpeech.isNotBlank() ||
+            telemetry.state == AgentVisualState.THINKING ||
+            telemetry.state == AgentVisualState.ACTING
+        )
+
+    LaunchedEffect(effectiveMode, overrideBitmap) {
+        keyedBitmap = overrideBitmap ?: AvatarBitmapCache.getKeyedDrawable(context, effectiveMode)
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        if (mode == AvatarDisplayMode.ORB) {
+            // Orb mode renders the bust portrait inside a true circular pulsating neon ring: green glow when talking, red when idle
+            val infiniteTransition = rememberInfiniteTransition(label = "orb_neon_pulse")
+            val pulse by infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(
+                        durationMillis = if (isTalking) 520 else 2200,
+                        easing = FastOutSlowInEasing
+                    ),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "orb_pulse_alpha"
+            )
+            val baseColor = if (isTalking) IzanamiPalette.Emerald else IzanamiPalette.Crimson
+            val tubeColor = if (isTalking) Color(0xFFB9FFD8) else Color(0xFFFF8A9D)
+            val glowStrength = if (isTalking) {
+                0.50f + pulse * 0.45f + (smoothJaw * 0.25f)
+            } else {
+                0.28f + pulse * 0.22f
+            }.coerceIn(0f, 1f)
+
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                val diameter = minOf(maxWidth, maxHeight)
+                Box(
+                    modifier = Modifier.size(diameter),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val ringRadius = (size.minDimension / 2f) - 4.dp.toPx()
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    baseColor.copy(alpha = glowStrength * 0.70f),
+                                    baseColor.copy(alpha = glowStrength * 0.22f),
+                                    Color.Transparent
+                                )
+                            ),
+                            radius = size.minDimension / 2f
+                        )
+                        drawCircle(
+                            color = baseColor.copy(alpha = glowStrength * 0.62f),
+                            radius = ringRadius,
+                            style = Stroke(width = (if (isTalking) 5.5f + pulse * 2.5f else 3.8f + pulse * 1.2f).dp.toPx())
+                        )
+                        drawCircle(
+                            color = tubeColor.copy(alpha = (0.72f + pulse * 0.28f).coerceIn(0f, 1f)),
+                            radius = ringRadius,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                    }
+                    keyedBitmap?.let { bmp ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF06090E)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = "Izanami orb portrait avatar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            keyedBitmap?.let { bmp ->
+                Image(
+                    bitmap = bmp,
+                    contentDescription = "Izanami ${mode.label} avatar",
+                    contentScale = if (cropPortrait) ContentScale.Crop else ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Overlay 60 FPS emerald eye glow + lip-sync mouth deformation at calibrated anchors
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val bmpAspect = bmp.width.toFloat() / bmp.height.toFloat()
+                    val viewAspect = size.width / size.height
+                    val drawW: Float
+                    val drawH: Float
+                    val offX: Float
+                    val offY: Float
+                    if (cropPortrait) {
+                        if (bmpAspect > viewAspect) {
+                            drawH = size.height
+                            drawW = size.height * bmpAspect
+                            offX = (size.width - drawW) / 2f
+                            offY = 0f
+                        } else {
+                            drawW = size.width
+                            drawH = size.width / bmpAspect
+                            offX = 0f
+                            offY = (size.height - drawH) / 2f
+                        }
+                    } else {
+                        if (bmpAspect > viewAspect) {
+                            drawW = size.width
+                            drawH = size.width / bmpAspect
+                            offX = 0f
+                            offY = (size.height - drawH) / 2f
+                        } else {
+                            drawH = size.height
+                            drawW = size.height * bmpAspect
+                            offX = (size.width - drawW) / 2f
+                            offY = 0f
+                        }
+                    }
+
+                    // Emerald eye pulse on visible right eye anchor
+                    val rx = offX + anchors.rightEyeX * drawW
+                    val ry = offY + anchors.rightEyeY * drawH
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                IzanamiPalette.Emerald.copy(alpha = smoothGlow * 0.48f),
+                                Color.Transparent
+                            ),
+                            center = Offset(rx, ry),
+                            radius = drawW * (if (mode == AvatarDisplayMode.BUST) 0.09f else 0.045f)
+                        ),
+                        radius = drawW * (if (mode == AvatarDisplayMode.BUST) 0.09f else 0.045f),
+                        center = Offset(rx, ry)
+                    )
+
+                    // Lip-sync vowel mouth aperture when speaking
+                    if (smoothJaw > 0.04f) {
+                        val mx = offX + anchors.mouthCenterX * drawW
+                        val my = offY + anchors.mouthCenterY * drawH
+                        val mw = drawW * anchors.mouthWidthRatio * (0.75f + morph.mouthWide * 0.55f - morph.lipRound * 0.28f)
+                        val mh = drawH * (if (mode == AvatarDisplayMode.BUST) 0.032f else 0.012f) * (0.25f + smoothJaw * 1.15f)
+                        drawOval(
+                            color = Color(0xCC24070E),
+                            topLeft = Offset(mx - mw / 2f, my - mh / 2f),
+                            size = Size(mw, mh)
+                        )
+                        drawOval(
+                            color = IzanamiPalette.Crimson.copy(alpha = 0.55f),
+                            topLeft = Offset(mx - mw / 2f, my - mh / 2f),
+                            size = Size(mw, mh),
+                            style = Stroke(width = 1.2.dp.toPx())
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

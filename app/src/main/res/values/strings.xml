@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Izanami</string>
+    <string name="accessibility_service_description">Izanami Tier-1 Accessibility Reflex service for pruned UI node observation and gesture dispatch.</string>
+    <string name="overlay_notification_channel">Izanami Core Overlay</string>
+    <string name="overlay_notification_title">Izanami OS Active</string>
+    <string name="overlay_notification_text">Floating avatar and local inference controller running.</string>
+    <string name="audio_notification_channel">Izanami Duplex Audio</string>
+    <string name="audio_notification_title">Izanami Full-Duplex Voice</string>
+    <string name="audio_notification_text">Hardware-AEC voice loop active.</string>
+    <string name="capture_notification_channel">Izanami Game Vision</string>
+    <string name="capture_notification_title">Izanami Game Lab Capture</string>
+    <string name="capture_notification_text">Zero-copy 448x448 NEON frame-diffing active.</string>
+</resources>

@@ -1,0 +1,438 @@
+#include "izanami_c_abi.h"
+#include "avatar_alpha_keyer.hpp"
+#include "blackbox_recorder.hpp"
+#include "brain_local.hpp"
+#include "brain_remote.hpp"
+#include "exclusive_scheduler.hpp"
+#include "game_vision_reflex.hpp"
+#include "gotcha_guard.hpp"
+#include "hippocampus_engine.hpp"
+#include "hw_affinity.hpp"
+#include "lipsync_analyzer.hpp"
+#include "memory_arenas.hpp"
+#include "model_scanner.hpp"
+#include "plugin_forge.hpp"
+#include "rag_indexer.hpp"
+#include "reflex_a11y.hpp"
+#include "reverse_craft_bridge.hpp"
+#include "security_vault.hpp"
+#include "self_controller.hpp"
+#include "soul_matrix.hpp"
+#include "stem_math_engine.hpp"
+#include "swarm_scratchpad.hpp"
+#include "verifier_ipc_bridge.hpp"
+#include "voice_pipeline.hpp"
+
+#include <atomic>
+#include <cstring>
+#include <memory>
+#include <string>
+
+namespace {
+
+struct IzanamiRuntime {
+    std::string workspace_dir;
+    std::string models_dir;
+    izanami_host_callbacks_t callbacks{};
+    izanami::ExclusiveScheduler scheduler;
+    izanami::SoulMatrix soul;
+    izanami::MemoryArenas arenas;
+    izanami::GotchaGuard gotchas{arenas.gotchas};
+    izanami::SwarmScratchPad scratchpad{arenas.scratchpad};
+    izanami::HippocampusEngine hippocampus{arenas.longterm, gotchas, scheduler};
+    izanami::RagIndexer rag{arenas.rag};
+    izanami::BlackBoxRecorder blackbox;
+    izanami::BrainLocal brain_local{scheduler, soul};
+    izanami::ReflexA11y reflex;
+    izanami::LipSyncAnalyzer lipsync{soul};
+    izanami::VoicePipeline voice{scheduler, soul, lipsync};
+    izanami::AvatarAlphaKeyer avatar;
+    izanami::SecurityVault vault;
+    izanami::BrainRemote brain_remote{vault};
+    izanami::GameVisionReflex gamelab{scheduler};
+    izanami::VerifierIpcBridge verifier;
+    izanami::ReverseCraftBridge reverse_craft{scratchpad};
+    izanami::PluginForge plugin_forge{blackbox};
+    izanami::SelfController self_ctrl{vault};
+    std::string page0_markdown = "# IZANAMI PAGE 0\n- [SPEC-01] Core engine ready\n- [T-01] Awaiting directive\n";
+    std::atomic<bool> initialized{false};
+};
+
+std::unique_ptr<IzanamiRuntime> g_rt;
+
+} // namespace
+
+extern "C" {
+
+int32_t izanami_get_abi_version(void) {
+    return IZANAMI_ABI_VERSION;
+}
+
+int32_t izanami_init(const char* workspace_dir, const char* models_dir, const izanami_host_callbacks_t* callbacks) {
+    if (!workspace_dir || !models_dir) return IZANAMI_ERR_INVALID_ARG;
+    if (g_rt && g_rt->initialized.load()) return IZANAMI_ERR_ALREADY_INIT;
+
+    g_rt = std::make_unique<IzanamiRuntime>();
+    g_rt->workspace_dir = workspace_dir;
+    g_rt->models_dir = models_dir;
+    if (callbacks) g_rt->callbacks = *callbacks;
+
+    izanami::configure_vulkan_shader_cache((g_rt->workspace_dir + "/vk_cache").c_str());
+    g_rt->arenas.init(g_rt->workspace_dir);
+    g_rt->gotchas.load_from_arena();
+    g_rt->blackbox.init(g_rt->workspace_dir, &g_rt->arenas);
+    g_rt->blackbox.set_page0_snapshot(g_rt->page0_markdown);
+
+    std::string quarantined;
+    std::string crash_summary;
+    if (g_rt->blackbox.run_boot_self_heal(&quarantined, &crash_summary)) {
+        g_rt->gotchas.add_rule(quarantined.c_str(), crash_summary.c_str());
+    }
+    g_rt->blackbox.install_signal_handlers();
+
+    g_rt->brain_local.set_callbacks(g_rt->callbacks);
+    g_rt->brain_remote.init(g_rt->workspace_dir);
+    g_rt->brain_remote.set_callbacks(g_rt->callbacks.on_speech_token, g_rt->callbacks.on_state_changed);
+    g_rt->voice.set_models_dir(g_rt->models_dir);
+    g_rt->avatar.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->vault.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->gamelab.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->gamelab.set_action_callback(g_rt->callbacks.on_dispatch_action);
+    g_rt->verifier.set_socket_path(g_rt->workspace_dir + "/ipc/apocrypha_verifier.sock");
+    g_rt->reverse_craft.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->plugin_forge.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->initialized.store(true);
+
+    if (g_rt->callbacks.on_page0_updated) {
+        g_rt->callbacks.on_page0_updated(g_rt->page0_markdown.c_str());
+    }
+    return IZANAMI_OK;
+}
+
+void izanami_shutdown(void) {
+    if (!g_rt) return;
+    g_rt->voice.stop_speaking();
+    g_rt->brain_local.unload_model();
+    g_rt->vault.lock();
+    g_rt->arenas.shutdown();
+    g_rt.reset();
+}
+
+int32_t izanami_submit_user_prompt(const char* utf8_prompt, bool agent_ui_mode) {
+    if (!g_rt || !g_rt->initialized.load()) return IZANAMI_ERR_NOT_INIT;
+    if (!utf8_prompt) return IZANAMI_ERR_INVALID_ARG;
+
+    g_rt->blackbox.record_event_key("prompt/submit");
+    const auto updated_soul = g_rt->soul.on_user_utterance(utf8_prompt);
+    if (g_rt->callbacks.on_soul_updated) g_rt->callbacks.on_soul_updated(&updated_soul);
+
+    std::string warning;
+    const std::string pkg = g_rt->reflex.foreground_package();
+    if (g_rt->gotchas.check_preflight(pkg, utf8_prompt, agent_ui_mode ? "ui_agent" : "chat", &warning)) {
+        if (g_rt->callbacks.on_state_changed) {
+            g_rt->callbacks.on_state_changed(AGENT_STATE_GOTCHA_TRIPPED, 0.0f, 0.0f, "memory.gotcha");
+        }
+    }
+
+    const std::string slot2 = g_rt->page0_markdown + (warning.empty() ? "" : ("\n" + warning));
+    std::string slot3 = g_rt->scratchpad.build_slot3_swap_frame();
+    if (agent_ui_mode) slot3 += "\n" + g_rt->reflex.format_compact_node_list();
+
+    std::string out_resp;
+    int32_t rc = IZANAMI_OK;
+    if (g_rt->brain_remote.has_active_profile()) {
+        rc = g_rt->brain_remote.stream_completion("IZANAMI_SLOT1_KERNEL", utf8_prompt, &out_resp);
+    } else {
+        rc = g_rt->brain_local.generate("IZANAMI_SLOT1_KERNEL", slot2.c_str(), slot3.c_str(),
+                                        utf8_prompt, agent_ui_mode, &out_resp);
+    }
+
+    g_rt->hippocampus.observe_task_settled(pkg + ":" + std::string(utf8_prompt).substr(0, 32), out_resp, rc == IZANAMI_OK);
+    g_rt->scratchpad.on_task_settled();
+    return rc;
+}
+
+int32_t izanami_push_screen_state(const char* foreground_pkg, const ui_node_pod_t* nodes, size_t node_count) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->reflex.push_screen_state(foreground_pkg, nodes, node_count);
+}
+
+void izanami_interrupt_current_task(void) {
+    if (!g_rt) return;
+    g_rt->brain_local.interrupt();
+    g_rt->voice.stop_speaking();
+}
+
+int32_t izanami_scan_model_folder(const char* folder_path, char* out_json_buf, size_t buf_len) {
+    return izanami::ModelScanner::scan_folder_to_json(folder_path, out_json_buf, buf_len);
+}
+
+int32_t izanami_select_active_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    g_rt->blackbox.create_checkpoint("model_hot_swap", false);
+    return g_rt->brain_local.load_model(gguf_path, mmproj_path, n_ctx);
+}
+
+void izanami_unload_active_model(void) {
+    if (!g_rt) return;
+    g_rt->brain_local.unload_model();
+    g_rt->scheduler.release_current();
+}
+
+int32_t izanami_soul_set_baseline(const soul_vector_pod_t* baseline) {
+    if (!g_rt || !baseline) return IZANAMI_ERR_INVALID_ARG;
+    const int32_t rc = g_rt->soul.set_baseline(*baseline);
+    if (g_rt->callbacks.on_soul_updated) g_rt->callbacks.on_soul_updated(baseline);
+    return rc;
+}
+
+int32_t izanami_soul_get_current(soul_vector_pod_t* out_current) {
+    if (!g_rt || !out_current) return IZANAMI_ERR_INVALID_ARG;
+    *out_current = g_rt->soul.get_current();
+    return IZANAMI_OK;
+}
+
+int32_t izanami_scratchpad_post(const char* channel, const char* author_fiber, const char* utf8_note) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->scratchpad.post(channel, author_fiber, utf8_note);
+}
+
+int32_t izanami_scratchpad_read(const char* channel, char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->scratchpad.read_json(channel, out_json_buf, buf_len);
+}
+
+int32_t izanami_scratchpad_clear_channel(const char* channel) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->scratchpad.clear_channel(channel);
+}
+
+int32_t izanami_gotcha_list(char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->gotchas.list_json(out_json_buf, buf_len);
+}
+
+int32_t izanami_gotcha_add_manual(const char* signature, const char* avoidance_rule) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->gotchas.add_rule(signature, avoidance_rule);
+}
+
+int32_t izanami_gotcha_delete(uint32_t gotcha_id) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->gotchas.delete_rule(gotcha_id);
+}
+
+int32_t izanami_skills_list(char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->hippocampus.list_skills_json(out_json_buf, buf_len);
+}
+
+int32_t izanami_hippocampus_consolidate_now(void) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->hippocampus.consolidate_now();
+}
+
+int32_t izanami_rag_index_folder(const char* folder_path, uint32_t* out_chunks_indexed) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->rag.index_folder(folder_path, out_chunks_indexed);
+}
+
+int32_t izanami_rag_query(const char* query_utf8, uint32_t top_k, char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->rag.query(query_utf8, top_k, out_json_buf, buf_len);
+}
+
+uint64_t izanami_blackbox_create_checkpoint(const char* reason) {
+    if (!g_rt) return 0;
+    return g_rt->blackbox.create_checkpoint(reason, false);
+}
+
+int32_t izanami_blackbox_rollback(uint64_t checkpoint_id) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    std::string restored;
+    const int32_t rc = g_rt->blackbox.rollback(checkpoint_id, &restored);
+    if (rc == IZANAMI_OK) {
+        g_rt->page0_markdown = restored;
+        if (g_rt->callbacks.on_page0_updated) g_rt->callbacks.on_page0_updated(restored.c_str());
+    }
+    return rc;
+}
+
+int32_t izanami_blackbox_list_checkpoints(char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->blackbox.list_checkpoints_json(out_json_buf, buf_len);
+}
+
+int32_t izanami_blackbox_get_last_crash_report(char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->blackbox.get_last_crash_report_json(out_json_buf, buf_len);
+}
+
+int32_t izanami_register_av_callbacks(on_avatar_morph_fn on_morph, on_tts_pcm_chunk_fn on_pcm, on_duplex_barge_in_fn on_barge_in) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    g_rt->lipsync.set_morph_callback(on_morph);
+    g_rt->voice.set_callbacks(on_pcm, on_barge_in);
+    return IZANAMI_OK;
+}
+
+int32_t izanami_voice_set_config(const voice_config_pod_t* config) {
+    if (!g_rt || !config) return IZANAMI_ERR_INVALID_ARG;
+    return g_rt->voice.set_config(*config);
+}
+
+int32_t izanami_voice_push_mic_pcm(const int16_t* pcm_samples, size_t sample_count, int32_t sample_rate_hz) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->voice.push_mic_pcm(pcm_samples, sample_count, sample_rate_hz);
+}
+
+int32_t izanami_voice_speak_text(const char* utf8_text) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->voice.speak_text(utf8_text);
+}
+
+void izanami_voice_stop_speaking(void) {
+    if (!g_rt) return;
+    g_rt->voice.stop_speaking();
+}
+
+int32_t izanami_avatar_set_mode(avatar_display_mode_t mode) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->avatar.set_mode(mode);
+}
+
+int32_t izanami_avatar_key_checkerboard_rgba(uint8_t* rgba_pixels, int32_t width, int32_t height, int32_t stride) {
+    return izanami::AvatarAlphaKeyer::key_checkerboard_rgba(rgba_pixels, width, height, stride);
+}
+
+int32_t izanami_avatar_set_anchors(avatar_display_mode_t mode, const avatar_anchor_pod_t* anchors) {
+    if (!g_rt || !anchors) return IZANAMI_ERR_INVALID_ARG;
+    return g_rt->avatar.set_anchors(mode, *anchors);
+}
+
+int32_t izanami_avatar_get_anchors(avatar_display_mode_t mode, avatar_anchor_pod_t* out_anchors) {
+    if (!g_rt || !out_anchors) return IZANAMI_ERR_INVALID_ARG;
+    return g_rt->avatar.get_anchors(mode, out_anchors);
+}
+
+int32_t izanami_vault_unlock_with_master(const uint8_t* master_key_32b) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->vault.unlock_with_master(master_key_32b);
+}
+
+void izanami_vault_lock(void) {
+    if (!g_rt) return;
+    g_rt->vault.lock();
+}
+
+int32_t izanami_vault_store(const char* key_name, const uint8_t* secret_bytes, size_t secret_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->vault.store(key_name, secret_bytes, secret_len);
+}
+
+int32_t izanami_vault_list_keys(char* out_json_keys, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->vault.list_keys_json(out_json_keys, buf_len);
+}
+
+int32_t izanami_vault_delete(const char* key_name) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->vault.delete_key(key_name);
+}
+
+int32_t izanami_remote_register_profile(const remote_model_profile_pod_t* profile) {
+    if (!g_rt || !profile) return IZANAMI_ERR_INVALID_ARG;
+    return g_rt->brain_remote.register_profile(*profile);
+}
+
+int32_t izanami_remote_activate_profile(const char* profile_id) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_remote.activate_profile(profile_id);
+}
+
+int32_t izanami_remote_get_token_stats(online_token_stats_pod_t* out_stats) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_remote.get_token_stats(out_stats);
+}
+
+int32_t izanami_remote_reset_session_tokens(void) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_remote.reset_session_tokens();
+}
+
+int32_t izanami_remote_set_budget_threshold(uint64_t max_tokens) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_remote.set_budget_threshold(max_tokens);
+}
+
+int32_t izanami_stem_solve(stem_domain_t domain, const char* expression_or_json, char* out_verified_result, size_t buf_len, bool* out_is_verified) {
+    return izanami::StemMathEngine::solve(domain, expression_or_json, out_verified_result, buf_len, out_is_verified);
+}
+
+int32_t izanami_gamelab_push_rgba_frame(const uint8_t* rgba_ptr, int32_t width, int32_t height, int32_t stride, bool force_vlm) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->gamelab.push_rgba_frame(rgba_ptr, width, height, stride, force_vlm);
+}
+
+int32_t izanami_gamelab_record_macro_step(float norm_x, float norm_y, int32_t delay_ms) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->gamelab.record_macro_step(norm_x, norm_y, delay_ms);
+}
+
+int32_t izanami_gamelab_replay_macro(const char* macro_name, float jitter_radius_px) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->gamelab.replay_macro(macro_name, jitter_radius_px);
+}
+
+int32_t izanami_register_ui_control_callbacks(on_navigate_internal_fn on_navigate, on_tiles_updated_fn on_tiles_updated) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    g_rt->self_ctrl.set_navigate_callback(on_navigate);
+    g_rt->plugin_forge.set_tiles_callback(on_tiles_updated);
+    return IZANAMI_OK;
+}
+
+int32_t izanami_verifier_exec(verifier_opcode_t op, target_cpu_arch_t arch, const char* input_payload, char* out_json_result, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->verifier.exec(op, arch, input_payload, out_json_result, buf_len);
+}
+
+int32_t izanami_rea_inspect_target(const char* target_path, const char* mode, char* out_evidence_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->reverse_craft.rea_inspect_target(target_path, mode, out_evidence_json, buf_len);
+}
+
+int32_t izanami_craft_start_rebuild(const char* target_uri_or_path, const char* spec_prompt, bool deep_mode, char* out_job_id, size_t id_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->reverse_craft.craft_start_rebuild(target_uri_or_path, spec_prompt, deep_mode, out_job_id, id_len);
+}
+
+int32_t izanami_plugins_list_fibers(char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->plugin_forge.list_fibers_json(out_json_buf, buf_len);
+}
+
+int32_t izanami_plugins_list_tiles(char* out_json_tiles, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->plugin_forge.list_tiles_json(out_json_tiles, buf_len);
+}
+
+int32_t izanami_plugins_compile_and_load(const char* plugin_name, const char* cpp_source_code, char* out_compiler_log, size_t log_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->plugin_forge.compile_and_load(plugin_name, cpp_source_code, out_compiler_log, log_len);
+}
+
+int32_t izanami_plugins_unload(const char* plugin_name) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->plugin_forge.unload(plugin_name);
+}
+
+int32_t izanami_vscode_open_file(const char* rel_path, int32_t line_number) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->self_ctrl.vscode_open_file(rel_path, line_number);
+}
+
+int32_t izanami_github_trigger_and_poll_ci(const char* repo_slug, const char* workflow_file, char* out_status_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->self_ctrl.github_trigger_and_poll_ci(repo_slug, workflow_file, out_status_json, buf_len);
+}
+
+} // extern "C"

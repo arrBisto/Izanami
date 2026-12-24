@@ -1,0 +1,6 @@
+{
+  "name": "Izanami",
+  "description": "Local-first AMOLED AI OS workstation with avatar lip-sync, memory arenas, vault, STEM engine, game lab, and sandboxed Linux tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

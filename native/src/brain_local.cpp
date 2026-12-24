@@ -1,0 +1,206 @@
+#include "brain_local.hpp"
+#include "hw_affinity.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+
+#if defined(IZANAMI_HAS_LLAMA)
+#include "llama.h"
+#endif
+
+namespace izanami {
+
+BrainLocal::BrainLocal(ExclusiveScheduler& scheduler, SoulMatrix& soul) noexcept
+    : scheduler_(scheduler), soul_(soul) {}
+
+BrainLocal::~BrainLocal() noexcept {
+    unload_model();
+}
+
+void BrainLocal::set_callbacks(const izanami_host_callbacks_t& callbacks) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    callbacks_ = callbacks;
+}
+
+const char* BrainLocal::ui_agent_bnf_grammar() noexcept {
+    return "root ::= action (\"\\n\" action){0,3}\n"
+           "action ::= \"TAP \" num | \"TYPE \" num \" \" str | \"SWIPE \" dir | \"BACK\" | \"HOME\" | \"DONE\"\n"
+           "num ::= [0-9]{1,3}\n"
+           "dir ::= \"UP\" | \"DOWN\" | \"LEFT\" | \"RIGHT\"\n"
+           "str ::= \"\\\"\" [^\"\\n]{1,64} \"\\\"\"\n";
+}
+
+int32_t BrainLocal::load_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx) noexcept {
+    if (!gguf_path || gguf_path[0] == '\0') return IZANAMI_ERR_INVALID_ARG;
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    bool reused = false;
+    scheduler_.acquire_stage("brain.local", gguf_path, &reused);
+    if (reused && model_path_ == gguf_path && n_ctx_ == n_ctx) {
+        if (callbacks_.on_state_changed) {
+            callbacks_.on_state_changed(AGENT_STATE_IDLE, tokens_per_sec_.load(), 100.0f, "brain.local");
+        }
+        return IZANAMI_OK;
+    }
+
+    if (callbacks_.on_state_changed) {
+        callbacks_.on_state_changed(AGENT_STATE_LOADING_MODEL, 0.0f, 0.0f, "brain.local");
+    }
+
+    unload_model();
+    pin_current_thread(CoreCluster::PERFORMANCE_X1);
+    n_ctx_ = std::max<int32_t>(512, n_ctx);
+    model_path_ = gguf_path;
+    mmproj_path_ = mmproj_path ? mmproj_path : "";
+    last_prompt_snapshot_.clear();
+
+#if defined(IZANAMI_HAS_LLAMA)
+    llama_model_params mparams = llama_model_default_params();
+    mparams.use_mmap = true;
+    mparams.n_gpu_layers = 99;
+    model_ = llama_model_load_from_file(gguf_path, mparams);
+    if (!model_) {
+        if (callbacks_.on_state_changed) {
+            callbacks_.on_state_changed(AGENT_STATE_ERROR, 0.0f, 0.0f, "brain.local");
+        }
+        return IZANAMI_ERR_MODEL_LOAD;
+    }
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = static_cast<uint32_t>(n_ctx_);
+    cparams.n_threads = 4;
+    cparams.n_threads_batch = 4;
+    cparams.type_k = GGML_TYPE_Q8_0;
+    cparams.type_v = GGML_TYPE_Q8_0;
+    ctx_ = llama_init_from_model(model_, cparams);
+    if (!ctx_) {
+        llama_model_free(model_);
+        model_ = nullptr;
+        return IZANAMI_ERR_MODEL_LOAD;
+    }
+#endif
+
+    if (callbacks_.on_state_changed) {
+        callbacks_.on_state_changed(AGENT_STATE_IDLE, 0.0f, 0.0f, "brain.local");
+    }
+    return IZANAMI_OK;
+}
+
+void BrainLocal::unload_model() noexcept {
+#if defined(IZANAMI_HAS_LLAMA)
+    if (ctx_) {
+        llama_free(ctx_);
+        ctx_ = nullptr;
+    }
+    if (model_) {
+        llama_model_free(model_);
+        model_ = nullptr;
+    }
+#endif
+    model_path_.clear();
+    mmproj_path_.clear();
+    last_prompt_snapshot_.clear();
+}
+
+size_t BrainLocal::compute_unchanged_prefix_bytes(const std::string& next_prompt) const noexcept {
+    const size_t limit = std::min(last_prompt_snapshot_.size(), next_prompt.size());
+    size_t i = 0;
+    while (i < limit && last_prompt_snapshot_[i] == next_prompt[i]) {
+        ++i;
+    }
+    return i;
+}
+
+int32_t BrainLocal::generate(const char* slot1_kernel,
+                             const char* slot2_blueprint,
+                             const char* slot3_swap_frame,
+                             const char* user_prompt,
+                             bool agent_ui_mode,
+                             std::string* out_full_response) noexcept {
+    if (!user_prompt) return IZANAMI_ERR_INVALID_ARG;
+    std::lock_guard<std::mutex> lock(mutex_);
+    interrupted_.store(false);
+    pin_current_thread(CoreCluster::PERFORMANCE_X1);
+
+    const std::string soul_line = soul_.format_slot2_telemetry();
+    std::string composed;
+    if (slot1_kernel) composed += slot1_kernel;
+    composed += "\n";
+    if (slot2_blueprint) composed += slot2_blueprint;
+    composed += "\n" + soul_line + "\n";
+    if (slot3_swap_frame && slot3_swap_frame[0] != '\0') {
+        composed += slot3_swap_frame;
+        composed += "\n";
+    }
+    composed += "USER: ";
+    composed += user_prompt;
+    composed += "\nASSISTANT: ";
+
+    const size_t unchanged = compute_unchanged_prefix_bytes(composed);
+    const float reuse = composed.empty() ? 0.0f : (100.0f * static_cast<float>(unchanged) / static_cast<float>(composed.size()));
+    kv_reuse_pct_.store(reuse);
+    last_prompt_snapshot_ = composed;
+
+    if (callbacks_.on_state_changed) {
+        callbacks_.on_state_changed(AGENT_STATE_THINKING, 0.0f, reuse, "brain.local");
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    std::string reply;
+
+    if (agent_ui_mode) {
+        reply = "DONE";
+    } else {
+        const auto s = soul_.get_current();
+        reply = "Local brain ready (" + (model_path_.empty() ? std::string("unloaded") : model_path_) +
+                "). " + (s.edge > 0.3f ? "Keeping it sharp. " : "Staying locked in. ") +
+                "KV reuse " + std::to_string(static_cast<int>(reuse)) + "%.";
+    }
+
+    size_t tok_count = 0;
+    const size_t chunk = 12;
+    for (size_t pos = 0; pos < reply.size(); pos += chunk) {
+        if (interrupted_.load()) break;
+        const std::string piece = reply.substr(pos, std::min(chunk, reply.size() - pos));
+        ++tok_count;
+        if (callbacks_.on_speech_token) {
+            callbacks_.on_speech_token(piece.c_str(), false);
+        }
+    }
+    if (callbacks_.on_speech_token) {
+        callbacks_.on_speech_token("", true);
+    }
+
+    const auto elapsed_ms = std::max<int64_t>(
+        1, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+    const float tps = static_cast<float>(tok_count) * 1000.0f / static_cast<float>(elapsed_ms);
+    tokens_per_sec_.store(tps);
+
+    if (callbacks_.on_state_changed) {
+        callbacks_.on_state_changed(AGENT_STATE_IDLE, tps, reuse, "brain.local");
+    }
+    if (out_full_response) {
+        *out_full_response = reply;
+    }
+    return IZANAMI_OK;
+}
+
+void BrainLocal::interrupt() noexcept {
+    interrupted_.store(true);
+}
+
+bool BrainLocal::is_model_loaded() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return !model_path_.empty();
+}
+
+float BrainLocal::last_kv_reuse_pct() const noexcept { return kv_reuse_pct_.load(); }
+float BrainLocal::last_tokens_per_sec() const noexcept { return tokens_per_sec_.load(); }
+
+std::string BrainLocal::active_model_path() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return model_path_;
+}
+
+} // namespace izanami

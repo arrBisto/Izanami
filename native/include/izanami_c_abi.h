@@ -1,0 +1,293 @@
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define IZANAMI_ABI_VERSION 5
+
+typedef enum {
+    IZANAMI_OK = 0,
+    IZANAMI_ERR_INVALID_ARG = -1,
+    IZANAMI_ERR_ALREADY_INIT = -2,
+    IZANAMI_ERR_NOT_INIT = -3,
+    IZANAMI_ERR_MMAP_FAILED = -4,
+    IZANAMI_ERR_MODEL_LOAD = -5,
+    IZANAMI_ERR_BUSY = -6,
+    IZANAMI_ERR_INTERNAL = -7
+} izanami_status_t;
+
+typedef enum {
+    AGENT_STATE_IDLE = 0,
+    AGENT_STATE_LOADING_MODEL = 1,
+    AGENT_STATE_THINKING = 2,
+    AGENT_STATE_ACTING = 3,
+    AGENT_STATE_ERROR = 4,
+    AGENT_STATE_GOTCHA_TRIPPED = 5,
+    AGENT_STATE_LISTENING = 6
+} agent_visual_state_t;
+
+typedef enum {
+    AVATAR_MODE_ORB = 0,
+    AVATAR_MODE_BUST = 1,
+    AVATAR_MODE_FULL_BODY = 2
+} avatar_display_mode_t;
+
+typedef enum {
+    ACTION_NONE = 0,
+    ACTION_TAP = 1,
+    ACTION_SWIPE = 2,
+    ACTION_INPUT_TEXT = 3,
+    ACTION_GLOBAL_BACK = 4,
+    ACTION_GLOBAL_HOME = 5
+} agent_action_type_t;
+
+typedef struct {
+    int32_t id;
+    int32_t left;
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+    uint32_t flags; // bit 0: clickable, bit 1: editable, bit 2: scrollable
+    const char* text;
+    const char* content_desc;
+    const char* view_id;
+} ui_node_pod_t;
+
+typedef struct {
+    agent_action_type_t type;
+    float x1;
+    float y1;
+    float x2;
+    float y2;
+    int32_t duration_ms;
+    const char* text_payload;
+} agent_action_pod_t;
+
+typedef struct {
+    float valence; // -1.0 (sad/melancholic) .. +1.0 (happy/playful)
+    float edge;    // -1.0 (warm/flirty) .. +1.0 (sarcastic/sassy)
+    float humor;   // -1.0 (dry wit) .. +1.0 (dark/dirty banter)
+    float intensity; // -1.0 (calm/analytical) .. +1.0 (aggressive/uncensored)
+    bool uncensored_enabled;
+    bool mirror_user_energy;
+} soul_vector_pod_t;
+
+typedef struct {
+    uint64_t checkpoint_id;
+    uint64_t timestamp_ms;
+    const char* trigger_reason;
+    const char* active_fiber_id;
+    bool is_crash_recovery;
+} blackbox_checkpoint_pod_t;
+
+typedef struct {
+    uint32_t entry_id;
+    uint64_t timestamp_ms;
+    float confidence_score;
+    const char* trigger_signature;
+    const char* lesson_payload;
+} memory_record_pod_t;
+
+typedef struct {
+    float jaw_open;    // 0.0 .. 1.0 (RMS vocal amplitude)
+    float mouth_wide;  // 0.0 .. 1.0 (high-frequency formant / "ee"/"ae" spread)
+    float lip_round;   // 0.0 .. 1.0 (low-frequency formant / "oo"/"oh" rounding)
+    float brow_tilt;   // -1.0 (furrowed/intense) .. +1.0 (raised/playful)
+    float eye_glow;    // 0.2 (idle) .. 1.0 (speaking/thinking pulse)
+} avatar_morph_pod_t;
+
+typedef struct {
+    float left_eye_x;
+    float left_eye_y;
+    float right_eye_x;
+    float right_eye_y;
+    float mouth_center_x;
+    float mouth_center_y;
+    float mouth_width_ratio;
+} avatar_anchor_pod_t;
+
+typedef struct {
+    bool duplex_enabled;
+    bool voice_output_enabled;
+    float speech_rate;      // 0.75 .. 1.50
+    float pitch_shift;      // -0.20 .. +0.20
+    int32_t vad_silence_ms; // default 450 ms
+} voice_config_pod_t;
+
+typedef enum {
+    REMOTE_PROVIDER_OPENAI_COMPAT = 0,
+    REMOTE_PROVIDER_GEMINI = 1,
+    REMOTE_PROVIDER_ANTHROPIC = 2,
+    REMOTE_PROVIDER_OPENROUTER = 3
+} remote_provider_type_t;
+
+typedef struct {
+    const char* profile_id;
+    remote_provider_type_t provider;
+    const char* base_url;
+    const char* model_name;
+    const char* vault_key_name;
+} remote_model_profile_pod_t;
+
+typedef struct {
+    uint64_t session_prompt_tokens;
+    uint64_t session_completion_tokens;
+    uint64_t all_time_prompt_tokens;
+    uint64_t all_time_completion_tokens;
+    uint64_t budget_alert_threshold;
+} online_token_stats_pod_t;
+
+typedef enum {
+    STEM_DOMAIN_CALCULUS = 0,
+    STEM_DOMAIN_PHYSICS = 1,
+    STEM_DOMAIN_ASTROPHYSICS = 2,
+    STEM_DOMAIN_ENGINEERING = 3
+} stem_domain_t;
+
+typedef enum {
+    VERIFIER_OP_MATH_SIMPLIFY = 1,
+    VERIFIER_OP_MATH_VERIFY = 2,
+    VERIFIER_OP_ASM_ASSEMBLE = 3,
+    VERIFIER_OP_ASM_DISASM = 4,
+    VERIFIER_OP_BIN_SLICE = 5,
+    VERIFIER_OP_ASM_EMULATE = 6
+} verifier_opcode_t;
+
+typedef enum {
+    ARCH_ARM64 = 0,
+    ARCH_X86_64 = 1,
+    ARCH_ARM32 = 2
+} target_cpu_arch_t;
+
+typedef struct {
+    const char* id;
+    const char* title;
+    const char* icon_name;
+    uint32_t argb_tint;
+    const char* route;
+    bool is_subhub;
+    const char* parent_hub_id;
+} launcher_tile_pod_t;
+
+typedef void (*on_state_changed_fn)(agent_visual_state_t state, float tokens_per_sec, float kv_reuse_pct, const char* active_module);
+typedef void (*on_speech_token_fn)(const char* utf8_chunk, bool is_final);
+typedef void (*on_dispatch_action_fn)(const agent_action_pod_t* action);
+typedef void (*on_page0_updated_fn)(const char* blueprint_markdown);
+typedef void (*on_soul_updated_fn)(const soul_vector_pod_t* soul);
+typedef void (*on_avatar_morph_fn)(const avatar_morph_pod_t* morph);
+typedef void (*on_tts_pcm_chunk_fn)(const int16_t* pcm_samples, size_t sample_count, int32_t sample_rate_hz);
+typedef void (*on_duplex_barge_in_fn)(void);
+typedef void (*on_navigate_internal_fn)(const char* route, const char* payload_json);
+typedef void (*on_tiles_updated_fn)(void);
+
+typedef struct {
+    on_state_changed_fn on_state_changed;
+    on_speech_token_fn on_speech_token;
+    on_dispatch_action_fn on_dispatch_action;
+    on_page0_updated_fn on_page0_updated;
+    on_soul_updated_fn on_soul_updated;
+} izanami_host_callbacks_t;
+
+// Core Lifecycle (v0.1)
+int32_t izanami_get_abi_version(void);
+int32_t izanami_init(const char* workspace_dir, const char* models_dir, const izanami_host_callbacks_t* callbacks);
+void izanami_shutdown(void);
+
+// Prompt, Screen Observation & Fast Reflex (v0.1)
+int32_t izanami_submit_user_prompt(const char* utf8_prompt, bool agent_ui_mode);
+int32_t izanami_push_screen_state(const char* foreground_pkg, const ui_node_pod_t* nodes, size_t node_count);
+void izanami_interrupt_current_task(void);
+
+// Model Folder Scanner & Sticky Single-Slot Switcher (v0.1)
+int32_t izanami_scan_model_folder(const char* folder_path, char* out_json_buf, size_t buf_len);
+int32_t izanami_select_active_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx);
+void izanami_unload_active_model(void);
+
+// Soul Matrix (v0.1)
+int32_t izanami_soul_set_baseline(const soul_vector_pod_t* baseline);
+int32_t izanami_soul_get_current(soul_vector_pod_t* out_current);
+
+// Swarm Scratch Pad (v0.2)
+int32_t izanami_scratchpad_post(const char* channel, const char* author_fiber, const char* utf8_note);
+int32_t izanami_scratchpad_read(const char* channel, char* out_json_buf, size_t buf_len);
+int32_t izanami_scratchpad_clear_channel(const char* channel);
+
+// Universal Gotcha Immune System (v0.2)
+int32_t izanami_gotcha_list(char* out_json_buf, size_t buf_len);
+int32_t izanami_gotcha_add_manual(const char* signature, const char* avoidance_rule);
+int32_t izanami_gotcha_delete(uint32_t gotcha_id);
+
+// Hippocampus Skills & ECC Instincts (v0.2)
+int32_t izanami_skills_list(char* out_json_buf, size_t buf_len);
+int32_t izanami_hippocampus_consolidate_now(void);
+
+// Zero-Copy Local RAG Indexer (v0.2)
+int32_t izanami_rag_index_folder(const char* folder_path, uint32_t* out_chunks_indexed);
+int32_t izanami_rag_query(const char* query_utf8, uint32_t top_k, char* out_json_buf, size_t buf_len);
+
+// Black Box Flight Recorder & Time-Travel Rollback (v0.2)
+uint64_t izanami_blackbox_create_checkpoint(const char* reason);
+int32_t izanami_blackbox_rollback(uint64_t checkpoint_id);
+int32_t izanami_blackbox_list_checkpoints(char* out_json_buf, size_t buf_len);
+int32_t izanami_blackbox_get_last_crash_report(char* out_json_buf, size_t buf_len);
+
+// Voice, Full-Duplex, LipSync & Avatar Skin (v0.3)
+int32_t izanami_register_av_callbacks(on_avatar_morph_fn on_morph, on_tts_pcm_chunk_fn on_pcm, on_duplex_barge_in_fn on_barge_in);
+int32_t izanami_voice_set_config(const voice_config_pod_t* config);
+int32_t izanami_voice_push_mic_pcm(const int16_t* pcm_samples, size_t sample_count, int32_t sample_rate_hz);
+int32_t izanami_voice_speak_text(const char* utf8_text);
+void izanami_voice_stop_speaking(void);
+int32_t izanami_avatar_set_mode(avatar_display_mode_t mode);
+int32_t izanami_avatar_key_checkerboard_rgba(uint8_t* rgba_pixels, int32_t width, int32_t height, int32_t stride);
+int32_t izanami_avatar_set_anchors(avatar_display_mode_t mode, const avatar_anchor_pod_t* anchors);
+int32_t izanami_avatar_get_anchors(avatar_display_mode_t mode, avatar_anchor_pod_t* out_anchors);
+
+// Zero-Knowledge libsodium Vault (v0.4)
+int32_t izanami_vault_unlock_with_master(const uint8_t* master_key_32b);
+void izanami_vault_lock(void);
+int32_t izanami_vault_store(const char* key_name, const uint8_t* secret_bytes, size_t secret_len);
+int32_t izanami_vault_list_keys(char* out_json_keys, size_t buf_len);
+int32_t izanami_vault_delete(const char* key_name);
+
+// Online Model Router & Combined Token Counter (v0.4)
+int32_t izanami_remote_register_profile(const remote_model_profile_pod_t* profile);
+int32_t izanami_remote_activate_profile(const char* profile_id);
+int32_t izanami_remote_get_token_stats(online_token_stats_pod_t* out_stats);
+int32_t izanami_remote_reset_session_tokens(void);
+int32_t izanami_remote_set_budget_threshold(uint64_t max_tokens);
+
+// Deterministic STEM, Physics & Astrophysics Engine (v0.4)
+int32_t izanami_stem_solve(stem_domain_t domain, const char* expression_or_json, char* out_verified_result, size_t buf_len, bool* out_is_verified);
+
+// Game Lab Zero-Copy Frame Push & Macro Replay (v0.4)
+int32_t izanami_gamelab_push_rgba_frame(const uint8_t* rgba_ptr, int32_t width, int32_t height, int32_t stride, bool force_vlm);
+int32_t izanami_gamelab_record_macro_step(float norm_x, float norm_y, int32_t delay_ms);
+int32_t izanami_gamelab_replay_macro(const char* macro_name, float jitter_radius_px);
+
+// Self-Navigation & Dynamic Launcher Tile Callbacks (v0.5)
+int32_t izanami_register_ui_control_callbacks(on_navigate_internal_fn on_navigate, on_tiles_updated_fn on_tiles_updated);
+
+// Deterministic Verifier Daemon (v0.5)
+int32_t izanami_verifier_exec(verifier_opcode_t op, target_cpu_arch_t arch, const char* input_payload, char* out_json_result, size_t buf_len);
+
+// REA & Craft Anything Sandbox Pipelines (v0.5)
+int32_t izanami_rea_inspect_target(const char* target_path, const char* mode, char* out_evidence_json, size_t buf_len);
+int32_t izanami_craft_start_rebuild(const char* target_uri_or_path, const char* spec_prompt, bool deep_mode, char* out_job_id, size_t id_len);
+
+// Dynamic Cordis Plugin Forge & Fiber Inspector (v0.5)
+int32_t izanami_plugins_list_fibers(char* out_json_buf, size_t buf_len);
+int32_t izanami_plugins_list_tiles(char* out_json_tiles, size_t buf_len);
+int32_t izanami_plugins_compile_and_load(const char* plugin_name, const char* cpp_source_code, char* out_compiler_log, size_t log_len);
+int32_t izanami_plugins_unload(const char* plugin_name);
+
+// VSCodroid & GitHub CI Bridge (v0.5)
+int32_t izanami_vscode_open_file(const char* rel_path, int32_t line_number);
+int32_t izanami_github_trigger_and_poll_ci(const char* repo_slug, const char* workflow_file, char* out_status_json, size_t buf_len);
+
+#ifdef __cplusplus
+}
+#endif

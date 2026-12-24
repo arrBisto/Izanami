@@ -1,0 +1,82 @@
+package com.arrbisto.izanami.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.arrbisto.izanami.jni.NativeIzanamiBridge
+
+class IzanamiAccessibilityService : AccessibilityService() {
+
+    companion object {
+        @Volatile
+        var instance: IzanamiAccessibilityService? = null
+            private set
+
+        fun isEnabled(): Boolean = instance != null
+    }
+
+    private var lastEventTimeMs = 0L
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val now = System.currentTimeMillis()
+        if (now - lastEventTimeMs < 16L) return // 16 ms frame debounce
+        lastEventTimeMs = now
+
+        val pkg = event?.packageName?.toString().orEmpty()
+        val root = rootInActiveWindow ?: return
+        val summary = StringBuilder()
+        var count = 0
+        fun walk(node: AccessibilityNodeInfo?) {
+            if (node == null || count >= 40) return
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            val text = node.text?.toString().orEmpty().ifBlank { node.contentDescription?.toString().orEmpty() }
+            if ((node.isClickable || node.isEditable || text.isNotBlank()) && rect.width() > 0 && rect.height() > 0) {
+                count++
+                if (summary.length < 180) {
+                    summary.append("[$count] \"${text.take(20)}\" (${rect.centerX()},${rect.centerY()}) ")
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (count >= 40) break
+                walk(node.getChild(i))
+            }
+        }
+        walk(root)
+        NativeIzanamiBridge.pushScreenState(pkg, summary.toString())
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (instance === this) instance = null
+    }
+
+    fun dispatchTap(x: Float, y: Float, durationMs: Long = 56L) {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
+
+    fun dispatchSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long = 260L) {
+        val path = Path().apply {
+            moveTo(x1, y1)
+            lineTo(x2, y2)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+            .build()
+        dispatchGesture(gesture, null, null)
+    }
+}
