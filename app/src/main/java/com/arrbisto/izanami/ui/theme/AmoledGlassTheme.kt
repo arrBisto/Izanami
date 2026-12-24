@@ -79,10 +79,15 @@ import com.arrbisto.izanami.jni.AgentVisualState
 import com.arrbisto.izanami.jni.AvatarAnchors
 import com.arrbisto.izanami.jni.AvatarDisplayMode
 import com.arrbisto.izanami.jni.AvatarMorph
+import com.arrbisto.izanami.jni.CustomAvatarSkin
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
+import com.arrbisto.izanami.jni.SpeechBubbleStyle
 import com.example.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 
 object IzanamiPalette {
     val AmoledBlack = Color(0xFF000000)
@@ -336,7 +341,7 @@ object AvatarBitmapCache {
 
     suspend fun getKeyedDrawable(context: Context, mode: AvatarDisplayMode): ImageBitmap? {
         val effectiveMode = if (mode == AvatarDisplayMode.ORB) AvatarDisplayMode.BUST else mode
-        val key = "res_${effectiveMode.name}"
+        val key = "brand_${effectiveMode.name}"
         cache[key]?.let { return it }
         return withContext(Dispatchers.Default) {
             val resId = when (effectiveMode) {
@@ -350,6 +355,55 @@ object AvatarBitmapCache {
             cache[key] = img
             img
         }
+    }
+
+    suspend fun getCustomSkinBitmap(skin: CustomAvatarSkin): ImageBitmap? {
+        val key = "custom_${skin.id}"
+        cache[key]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            val file = File(skin.filePath)
+            if (!file.exists()) return@withContext null
+            val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return@withContext null
+            val img = decoded.asImageBitmap()
+            cache[key] = img
+            img
+        }
+    }
+
+    suspend fun saveCustomSkinFromUri(context: Context, uri: Uri, displayName: String): CustomAvatarSkin? {
+        return withContext(Dispatchers.IO) {
+            val raw: Bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val src = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = true
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+            }
+            val scaled = if (raw.width > 768) {
+                val h = (raw.height * 768f / raw.width).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(raw, 768, h, true)
+            } else raw
+            val keyed = NativeIzanamiBridge.avatarKeyCheckerboardBitmap(scaled)
+            val dir = File(context.filesDir, "custom_skins").apply { mkdirs() }
+            val id = UUID.randomUUID().toString().take(8)
+            val outFile = File(dir, "skin_$id.png")
+            FileOutputStream(outFile).use { fos ->
+                keyed.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            cache["custom_$id"] = keyed.asImageBitmap()
+            CustomAvatarSkin(
+                id = id,
+                name = displayName.trim().ifEmpty { "Character" },
+                filePath = outFile.absolutePath
+            )
+        }
+    }
+
+    fun evictCustomSkin(skinId: String) {
+        cache.remove("custom_$skinId")
     }
 
     suspend fun setCustomFromUri(context: Context, mode: AvatarDisplayMode, uri: Uri): ImageBitmap? {
@@ -370,7 +424,7 @@ object AvatarBitmapCache {
                 Bitmap.createScaledBitmap(raw, 768, h, true)
             } else raw
             val keyed = NativeIzanamiBridge.avatarKeyCheckerboardBitmap(scaled).asImageBitmap()
-            cache["res_${effectiveMode.name}"] = keyed
+            cache["brand_${effectiveMode.name}"] = keyed
             keyed
         }
     }
@@ -384,11 +438,18 @@ fun IzanamiAvatarCanvas(
     modifier: Modifier = Modifier,
     overrideBitmap: ImageBitmap? = null,
     isTalkingOverride: Boolean? = null,
-    cropPortrait: Boolean = false
+    cropPortrait: Boolean = false,
+    useBrandOnly: Boolean = false
 ) {
     val context = LocalContext.current
     val effectiveMode = if (mode == AvatarDisplayMode.ORB) AvatarDisplayMode.BUST else mode
-    var keyedBitmap by remember(effectiveMode) { mutableStateOf<ImageBitmap?>(null) }
+    val activeCustomId by NativeIzanamiBridge.activeCustomSkinId.collectAsStateWithLifecycle()
+    val customSkins by NativeIzanamiBridge.customSkins.collectAsStateWithLifecycle()
+    val activeCustomSkin = if (!useBrandOnly && overrideBitmap == null && activeCustomId != null) {
+        customSkins.firstOrNull { it.id == activeCustomId }
+    } else null
+
+    var keyedBitmap by remember(effectiveMode, activeCustomSkin?.id) { mutableStateOf<ImageBitmap?>(null) }
     val smoothJaw by animateFloatAsState(targetValue = morph.jawOpen, animationSpec = spring(stiffness = 650f), label = "jaw")
     val smoothGlow by animateFloatAsState(targetValue = morph.eyeGlow, animationSpec = spring(stiffness = 400f), label = "glow")
 
@@ -401,8 +462,13 @@ fun IzanamiAvatarCanvas(
             telemetry.state == AgentVisualState.ACTING
         )
 
-    LaunchedEffect(effectiveMode, overrideBitmap) {
-        keyedBitmap = overrideBitmap ?: AvatarBitmapCache.getKeyedDrawable(context, effectiveMode)
+    LaunchedEffect(effectiveMode, overrideBitmap, activeCustomSkin?.id) {
+        keyedBitmap = when {
+            overrideBitmap != null -> overrideBitmap
+            activeCustomSkin != null -> AvatarBitmapCache.getCustomSkinBitmap(activeCustomSkin)
+                ?: AvatarBitmapCache.getKeyedDrawable(context, effectiveMode)
+            else -> AvatarBitmapCache.getKeyedDrawable(context, effectiveMode)
+        }
     }
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -488,7 +554,8 @@ fun IzanamiAvatarCanvas(
                     contentScale = if (cropPortrait) ContentScale.Crop else ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
-                // Overlay 60 FPS emerald eye glow + lip-sync mouth deformation at calibrated anchors
+                // Overlay 60 FPS emerald eye glow + lip-sync mouth deformation on standard Izanami brand skins
+                if (activeCustomSkin == null && overrideBitmap == null) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val bmpAspect = bmp.width.toFloat() / bmp.height.toFloat()
                     val viewAspect = size.width / size.height
@@ -556,6 +623,108 @@ fun IzanamiAvatarCanvas(
                             style = Stroke(width = 1.2.dp.toPx())
                         )
                     }
+                }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun IzanamiSpeechBubble(
+    text: String,
+    style: SpeechBubbleStyle,
+    modifier: Modifier = Modifier,
+    controls: (@Composable () -> Unit)? = null
+) {
+    val shape = when (style) {
+        SpeechBubbleStyle.CYBER_GLASS -> RoundedCornerShape(16.dp)
+        SpeechBubbleStyle.NEON_HUD -> RoundedCornerShape(4.dp)
+        SpeechBubbleStyle.COMIC_CLASSIC -> RoundedCornerShape(18.dp)
+        SpeechBubbleStyle.CRIMSON_AURA -> RoundedCornerShape(14.dp)
+        SpeechBubbleStyle.MINIMAL_PILL -> RoundedCornerShape(22.dp)
+    }
+    val containerBrush = when (style) {
+        SpeechBubbleStyle.CYBER_GLASS -> Brush.verticalGradient(
+            colors = listOf(Color(0xEA0C1614), Color(0xF0070B0E))
+        )
+        SpeechBubbleStyle.NEON_HUD -> Brush.verticalGradient(
+            colors = listOf(Color(0xF004121A), Color(0xF503090E))
+        )
+        SpeechBubbleStyle.COMIC_CLASSIC -> Brush.verticalGradient(
+            colors = listOf(Color(0xFFFDFBF4), Color(0xFFEFECE0))
+        )
+        SpeechBubbleStyle.CRIMSON_AURA -> Brush.verticalGradient(
+            colors = listOf(Color(0xF01C070E), Color(0xF50D0408))
+        )
+        SpeechBubbleStyle.MINIMAL_PILL -> Brush.horizontalGradient(
+            colors = listOf(Color(0xE80A0E12), Color(0xE00A0E12))
+        )
+    }
+    val borderStroke = when (style) {
+        SpeechBubbleStyle.CYBER_GLASS -> BorderStroke(1.2.dp, IzanamiPalette.Emerald.copy(alpha = 0.72f))
+        SpeechBubbleStyle.NEON_HUD -> BorderStroke(1.5.dp, IzanamiPalette.Cyan.copy(alpha = 0.90f))
+        SpeechBubbleStyle.COMIC_CLASSIC -> BorderStroke(2.dp, Color(0xFF12161E))
+        SpeechBubbleStyle.CRIMSON_AURA -> BorderStroke(1.4.dp, IzanamiPalette.Crimson.copy(alpha = 0.85f))
+        SpeechBubbleStyle.MINIMAL_PILL -> BorderStroke(1.dp, IzanamiPalette.BorderSpec)
+    }
+    val textColor = when (style) {
+        SpeechBubbleStyle.COMIC_CLASSIC -> Color(0xFF11151B)
+        SpeechBubbleStyle.CRIMSON_AURA -> Color(0xFFFFE6EC)
+        SpeechBubbleStyle.NEON_HUD -> Color(0xFFDFF9FF)
+        else -> IzanamiPalette.TextPrimary
+    }
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(containerBrush)
+            .border(borderStroke, shape)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (style == SpeechBubbleStyle.MINIMAL_PILL) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(42.dp)
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(IzanamiPalette.Emerald)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                if (style == SpeechBubbleStyle.NEON_HUD) {
+                    Text(
+                        text = "[IZANAMI // TX]",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        color = IzanamiPalette.Cyan,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = if (style == SpeechBubbleStyle.COMIC_CLASSIC) SpaceGroteskFamily else JetBrainsMonoFamily,
+                        fontWeight = if (style == SpeechBubbleStyle.COMIC_CLASSIC) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp
+                    ),
+                    color = textColor,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (controls != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    controls()
                 }
             }
         }

@@ -57,6 +57,20 @@ enum class AvatarDisplayMode(val code: Int, val label: String) {
     FULL_BODY(2, "Full Body")
 }
 
+enum class SpeechBubbleStyle(val code: Int, val label: String, val tag: String) {
+    CYBER_GLASS(0, "Cyber Glass", "[GLASS]"),
+    NEON_HUD(1, "Neon HUD", "[HUD]"),
+    COMIC_CLASSIC(2, "Classic", "[COMIC]"),
+    CRIMSON_AURA(3, "Crimson", "[NEON]"),
+    MINIMAL_PILL(4, "Minimal", "[CLEAN]")
+}
+
+data class CustomAvatarSkin(
+    val id: String,
+    val name: String,
+    val filePath: String
+)
+
 enum class RemoteProviderType(val code: Int, val displayName: String, val defaultUrl: String, val defaultModel: String) {
     OPENAI_COMPAT(0, "OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
     GEMINI(1, "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash"),
@@ -261,6 +275,15 @@ object NativeIzanamiBridge {
 
     private val _avatarMode = MutableStateFlow(AvatarDisplayMode.ORB)
     val avatarMode: StateFlow<AvatarDisplayMode> = _avatarMode.asStateFlow()
+
+    private val _speechBubbleStyle = MutableStateFlow(SpeechBubbleStyle.CYBER_GLASS)
+    val speechBubbleStyle: StateFlow<SpeechBubbleStyle> = _speechBubbleStyle.asStateFlow()
+
+    private val _customSkins = MutableStateFlow<List<CustomAvatarSkin>>(emptyList())
+    val customSkins: StateFlow<List<CustomAvatarSkin>> = _customSkins.asStateFlow()
+
+    private val _activeCustomSkinId = MutableStateFlow<String?>(null)
+    val activeCustomSkinId: StateFlow<String?> = _activeCustomSkinId.asStateFlow()
 
     private val _voiceConfig = MutableStateFlow(VoiceConfig())
     val voiceConfig: StateFlow<VoiceConfig> = _voiceConfig.asStateFlow()
@@ -516,6 +539,30 @@ object NativeIzanamiBridge {
         _activeRemoteProfileId.value = p.getString("active_remote_profile", "") ?: ""
         val savedModeCode = p.getInt("avatar_mode", AvatarDisplayMode.ORB.code)
         _avatarMode.value = AvatarDisplayMode.entries.firstOrNull { it.code == savedModeCode } ?: AvatarDisplayMode.ORB
+        val savedBubbleCode = p.getInt("speech_bubble_style", SpeechBubbleStyle.CYBER_GLASS.code)
+        _speechBubbleStyle.value = SpeechBubbleStyle.entries.firstOrNull { it.code == savedBubbleCode } ?: SpeechBubbleStyle.CYBER_GLASS
+        p.getString("custom_avatar_skins", null)?.let { raw ->
+            runCatching {
+                val arr = JSONArray(raw)
+                val list = mutableListOf<CustomAvatarSkin>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val filePath = o.getString("filePath")
+                    if (java.io.File(filePath).exists()) {
+                        list.add(
+                            CustomAvatarSkin(
+                                id = o.getString("id"),
+                                name = o.getString("name"),
+                                filePath = filePath
+                            )
+                        )
+                    }
+                }
+                _customSkins.value = list
+            }
+        }
+        val savedSkinId = p.getString("active_custom_skin_id", null)
+        _activeCustomSkinId.value = savedSkinId?.takeIf { id -> _customSkins.value.any { it.id == id } }
         AvatarDisplayMode.entries.forEach { mode ->
             p.getString("anchors_${mode.name}", null)?.let { s ->
                 val parts = s.split(",").mapNotNull { it.toFloatOrNull() }
@@ -1023,6 +1070,51 @@ object NativeIzanamiBridge {
     fun avatarSetMode(mode: AvatarDisplayMode) {
         _avatarMode.value = mode
         prefs?.edit()?.putInt("avatar_mode", mode.code)?.apply()
+    }
+
+    fun setSpeechBubbleStyle(style: SpeechBubbleStyle) {
+        _speechBubbleStyle.value = style
+        prefs?.edit()?.putInt("speech_bubble_style", style.code)?.apply()
+    }
+
+    private fun persistCustomSkins() {
+        val arr = JSONArray()
+        _customSkins.value.forEach { skin ->
+            arr.put(
+                JSONObject()
+                    .put("id", skin.id)
+                    .put("name", skin.name)
+                    .put("filePath", skin.filePath)
+            )
+        }
+        prefs?.edit()?.putString("custom_avatar_skins", arr.toString())?.apply()
+    }
+
+    fun addCustomSkin(skin: CustomAvatarSkin, selectNow: Boolean = true) {
+        _customSkins.value = _customSkins.value + skin
+        persistCustomSkins()
+        if (selectNow) {
+            selectCustomSkin(skin.id)
+        }
+    }
+
+    fun selectCustomSkin(skinId: String?) {
+        val resolved = skinId?.takeIf { id -> _customSkins.value.any { it.id == id } }
+        _activeCustomSkinId.value = resolved
+        prefs?.edit()?.apply {
+            if (resolved == null) remove("active_custom_skin_id") else putString("active_custom_skin_id", resolved)
+            apply()
+        }
+    }
+
+    fun deleteCustomSkin(skinId: String) {
+        val target = _customSkins.value.firstOrNull { it.id == skinId } ?: return
+        runCatching { java.io.File(target.filePath).delete() }
+        _customSkins.value = _customSkins.value.filterNot { it.id == skinId }
+        persistCustomSkins()
+        if (_activeCustomSkinId.value == skinId) {
+            selectCustomSkin(null)
+        }
     }
 
     fun avatarGetAnchors(mode: AvatarDisplayMode): AvatarAnchors =

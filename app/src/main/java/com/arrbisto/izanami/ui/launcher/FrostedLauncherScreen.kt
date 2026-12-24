@@ -315,7 +315,13 @@ private fun NeonCyberTile(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(11.dp)
-    val iconSize = (tileHeight * 0.43f).coerceIn(34.dp, 48.dp)
+    val iconSize = (tileHeight * 0.54f).coerceIn(44.dp, 58.dp)
+    val titleFontSize = when {
+        spec.title.length <= 5 -> 16.sp
+        spec.title.length <= 7 -> 14.5.sp
+        spec.title.length <= 9 -> 13.5.sp
+        else -> 12.8.sp
+    }
 
     Box(
         modifier = Modifier
@@ -382,7 +388,7 @@ private fun NeonCyberTile(
                         drawLine(tickColor, Offset(pad, pad), Offset(pad + tick, pad), 1.2.dp.toPx())
                         drawLine(tickColor, Offset(pad, pad), Offset(pad, pad + tick), 1.2.dp.toPx())
                     }
-                    .padding(horizontal = 5.dp, vertical = 6.dp)
+                    .padding(horizontal = 3.dp, vertical = 4.dp)
             ) {
                 // Top-right bracketed monospace status tag
                 Text(
@@ -395,44 +401,39 @@ private fun NeonCyberTile(
                     maxLines = 1,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 2.dp)
+                        .padding(end = 3.dp, top = 1.dp)
                 )
 
                 // Large centered HD glowing neon icon filling the card
-                Box(
+                Icon(
+                    imageVector = spec.icon,
+                    contentDescription = spec.title,
+                    tint = lerp(spec.tint, Color.White, 0.38f),
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(top = 2.dp, bottom = 14.dp)
-                        .size(iconSize + 14.dp)
                         .drawBehind {
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        spec.tint.copy(alpha = 0.56f),
+                                        spec.tint.copy(alpha = 0.58f),
                                         spec.tint.copy(alpha = 0.16f),
                                         Color.Transparent
                                     )
                                 ),
-                                radius = size.minDimension * 0.62f
+                                radius = size.minDimension * 0.72f
                             )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = spec.icon,
-                        contentDescription = spec.title,
-                        tint = lerp(spec.tint, Color.White, 0.38f),
-                        modifier = Modifier.size(iconSize)
-                    )
-                }
+                        }
+                        .size(iconSize)
+                )
 
                 // Bold crisp title sized generously to fill the bottom of the tile
                 Text(
                     text = spec.title,
                     fontFamily = SpaceGroteskFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.35.sp,
+                    fontSize = titleFontSize,
+                    letterSpacing = 0.sp,
                     color = Color(0xFFFFFFFF),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

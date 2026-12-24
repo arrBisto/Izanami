@@ -52,6 +52,7 @@ import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.ui.theme.AmoledGlassTheme
 import com.arrbisto.izanami.ui.theme.IzanamiAvatarCanvas
 import com.arrbisto.izanami.ui.theme.IzanamiPalette
+import com.arrbisto.izanami.ui.theme.IzanamiSpeechBubble
 
 @Composable
 fun FloatingIzanamiOverlay(
@@ -65,6 +66,7 @@ fun FloatingIzanamiOverlay(
         val speech by NativeIzanamiBridge.streamingSpeech.collectAsStateWithLifecycle()
         val telemetry by NativeIzanamiBridge.telemetry.collectAsStateWithLifecycle()
         val voiceCfg by NativeIzanamiBridge.voiceConfig.collectAsStateWithLifecycle()
+        val bubbleStyle by NativeIzanamiBridge.speechBubbleStyle.collectAsStateWithLifecycle()
         val anchors = NativeIzanamiBridge.avatarGetAnchors(mode)
 
         val isTalking = speech.isNotBlank() ||
@@ -177,21 +179,11 @@ fun FloatingIzanamiOverlay(
 
             if (speech.isNotBlank()) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color(0xE60A0D12),
-                    border = BorderStroke(1.dp, IzanamiPalette.Emerald.copy(alpha = 0.55f)),
-                    modifier = Modifier.widthIn(max = 220.dp)
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text(
-                            text = speech,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = IzanamiPalette.TextPrimary,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
+                IzanamiSpeechBubble(
+                    text = speech,
+                    style = bubbleStyle,
+                    modifier = Modifier.widthIn(max = 228.dp),
+                    controls = {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -222,7 +214,7 @@ fun FloatingIzanamiOverlay(
                             }
                         }
                     }
-                }
+                )
             }
         }
     }
