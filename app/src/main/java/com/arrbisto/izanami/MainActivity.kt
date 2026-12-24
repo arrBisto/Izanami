@@ -21,6 +21,7 @@ import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.service.IzanamiAudioDuplexService
 import com.arrbisto.izanami.service.IzanamiOverlayService
 import com.arrbisto.izanami.ui.launcher.FrostedLauncherScreen
+import com.arrbisto.izanami.ui.splash.IzanamiSplashScreen
 import com.arrbisto.izanami.ui.theme.AvatarBitmapCache
 import kotlinx.coroutines.launch
 import com.arrbisto.izanami.ui.tabs.AssemblySandboxTab
@@ -125,9 +126,9 @@ private fun IzanamiRootApp(
     onStartOverlay: () -> Unit,
     onToggleDuplex: (Boolean) -> Unit
 ) {
-    val startRoute = if (NativeIzanamiBridge.isSetupComplete()) "home" else "wizard"
-    val backStack = remember { mutableStateListOf(startRoute) }
-    val current = backStack.lastOrNull() ?: "home"
+    val nextRoute = if (NativeIzanamiBridge.isSetupComplete()) "home" else "wizard"
+    val backStack = remember { mutableStateListOf("splash") }
+    val current = backStack.lastOrNull() ?: "splash"
 
     fun navigate(route: String) {
         if (backStack.lastOrNull() != route) backStack.add(route)
@@ -149,10 +150,16 @@ private fun IzanamiRootApp(
         }
     }
 
-    BackHandler(enabled = current != "home" && current != "wizard") { pop() }
+    BackHandler(enabled = current != "home" && current != "wizard" && current != "splash") { pop() }
 
     Crossfade(targetState = current, modifier = Modifier.fillMaxSize(), label = "izanami_nav") { route ->
         when {
+            route == "splash" -> IzanamiSplashScreen(
+                onFinished = {
+                    backStack.clear()
+                    backStack.add(nextRoute)
+                }
+            )
             route == "wizard" -> SetupWizardScreen(onComplete = { goHome() })
             route == "home" -> FrostedLauncherScreen(onOpenRoute = { navigate(it) }, onStartOverlay = onStartOverlay)
             route == "chat" -> ChatTab(onToggleDuplexService = onToggleDuplex, onBack = { pop() }, onHome = { goHome() })

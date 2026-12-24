@@ -3,6 +3,7 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/izanami_app_icon"
+        android:drawable="@drawable/izanami_bust_icon"
         android:gravity="center" />
 </layer-list>
+
