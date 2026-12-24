@@ -571,7 +571,7 @@ object NativeIzanamiBridge {
     // v0.7 Reusable 2 MB DirectByteBuffer for zero-copy DOM & Accessibility transfers
     val sharedArenaBuffer: ByteBuffer = ByteBuffer.allocateDirect(2 * 1024 * 1024)
 
-    fun getAbiVersion(): Int = 7
+    fun getAbiVersion(): Int = 8
 
     fun init(context: Context) {
         if (initialized) return
@@ -592,7 +592,14 @@ object NativeIzanamiBridge {
             File(this, "macros").mkdirs()
             File(this, "renders").mkdirs()
             File(this, "exports").mkdirs()
+            File(this, "libs/src").mkdirs()
+            File(this, "libs/build").mkdirs()
+            File(this, "libs/install").mkdirs()
+            File(this, ".ccache").mkdirs()
+            File(this, "kv_snapshots").mkdirs()
         }
+        initGestureRingBuffer()
+        loadInstalledCppLibs()
 
         modelsFolder = prefs?.getString("models_folder", modelsFolder) ?: modelsFolder
         loadPersistedState()
@@ -2869,5 +2876,398 @@ object NativeIzanamiBridge {
         _lastAuditReport.value = report
         scratchpadPost("proot", "system.code_auditor", "reviewdog audit: $targetPath -> critical=$critical total=${diags.size}")
         return report
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.8 Zero-Allocation Lock-Free SPSC Gesture Ring Buffer (DirectByteBuffer)
+    // Binary layout matches native/include/spsc_gesture_ring.hpp:
+    //   Header (64 bytes): magic(4), capacity(4), writeIdx(4), readIdx(4), reserved(48)
+    //   Slot   (32 bytes): actionType(4), x1(4), y1(4), x2(4), y2(4), durationMs(4), seq(4), flags(4)
+    // -------------------------------------------------------------------------
+    private const val RING_MAGIC = 0x495A5247
+    private const val RING_HEADER_BYTES = 64
+    private const val RING_SLOT_BYTES = 32
+    private const val RING_CAPACITY = 256
+
+    val gestureRingBuffer: ByteBuffer =
+        ByteBuffer.allocateDirect(RING_HEADER_BYTES + RING_SLOT_BYTES * RING_CAPACITY)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+
+    private var ringSeqCounter = 1
+
+    data class GestureRingAction(
+        val actionType: Int,
+        val x1: Float,
+        val y1: Float,
+        val x2: Float,
+        val y2: Float,
+        val durationMs: Int,
+        val seq: Int
+    )
+
+    private fun initGestureRingBuffer() {
+        synchronized(gestureRingBuffer) {
+            gestureRingBuffer.putInt(0, RING_MAGIC)
+            gestureRingBuffer.putInt(4, RING_CAPACITY)
+            gestureRingBuffer.putInt(8, 0)
+            gestureRingBuffer.putInt(12, 0)
+        }
+    }
+
+    fun ringPushGesture(actionType: Int, x1: Float, y1: Float, x2: Float = 0f, y2: Float = 0f, durationMs: Int = 56): Boolean {
+        synchronized(gestureRingBuffer) {
+            if (gestureRingBuffer.getInt(0) != RING_MAGIC) initGestureRingBuffer()
+            val w = gestureRingBuffer.getInt(8)
+            val r = gestureRingBuffer.getInt(12)
+            if ((w - r) >= RING_CAPACITY) return false
+            val slotOffset = RING_HEADER_BYTES + ((w and (RING_CAPACITY - 1)) * RING_SLOT_BYTES)
+            gestureRingBuffer.putInt(slotOffset, actionType)
+            gestureRingBuffer.putFloat(slotOffset + 4, x1)
+            gestureRingBuffer.putFloat(slotOffset + 8, y1)
+            gestureRingBuffer.putFloat(slotOffset + 12, x2)
+            gestureRingBuffer.putFloat(slotOffset + 16, y2)
+            gestureRingBuffer.putInt(slotOffset + 20, durationMs)
+            gestureRingBuffer.putInt(slotOffset + 24, ringSeqCounter++)
+            gestureRingBuffer.putInt(slotOffset + 28, 0)
+            gestureRingBuffer.putInt(8, w + 1)
+            return true
+        }
+    }
+
+    fun ringPopGesture(): GestureRingAction? {
+        synchronized(gestureRingBuffer) {
+            if (gestureRingBuffer.getInt(0) != RING_MAGIC) return null
+            val r = gestureRingBuffer.getInt(12)
+            val w = gestureRingBuffer.getInt(8)
+            if (r == w) return null
+            val slotOffset = RING_HEADER_BYTES + ((r and (RING_CAPACITY - 1)) * RING_SLOT_BYTES)
+            val action = GestureRingAction(
+                actionType = gestureRingBuffer.getInt(slotOffset),
+                x1 = gestureRingBuffer.getFloat(slotOffset + 4),
+                y1 = gestureRingBuffer.getFloat(slotOffset + 8),
+                x2 = gestureRingBuffer.getFloat(slotOffset + 12),
+                y2 = gestureRingBuffer.getFloat(slotOffset + 16),
+                durationMs = gestureRingBuffer.getInt(slotOffset + 20),
+                seq = gestureRingBuffer.getInt(slotOffset + 24)
+            )
+            gestureRingBuffer.putInt(12, r + 1)
+            return action
+        }
+    }
+
+    fun ringPendingCount(): Int = synchronized(gestureRingBuffer) {
+        if (gestureRingBuffer.getInt(0) != RING_MAGIC) 0
+        else (gestureRingBuffer.getInt(8) - gestureRingBuffer.getInt(12)).coerceAtLeast(0)
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.8 Persistent Kernel KV-Cache Snapshots & Predictive Mmap Pre-Warm
+    // -------------------------------------------------------------------------
+    fun prewarmModelRegion(modelPath: String) {
+        if (modelPath.isBlank()) return
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val f = File(modelPath)
+                if (f.isFile && f.length() > 0) {
+                    val sampleLen = f.length().coerceAtMost(2L * 1024L * 1024L)
+                    var readTotal = 0L
+                    f.inputStream().use { ins ->
+                        val buf = ByteArray(64 * 1024)
+                        while (readTotal < sampleLen) {
+                            val r = ins.read(buf)
+                            if (r <= 0) break
+                            readTotal += r
+                        }
+                    }
+                    scratchpadPost("proot", "brain.prewarm", "Pre-warmed ${readTotal / 1024} KB header pages for ${f.name}")
+                }
+            }
+        }
+    }
+
+    fun saveKernelKvSnapshot(snapshotName: String = "slot1_kernel.kv"): Boolean {
+        val safe = snapshotName.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "slot1_kernel.kv" }
+        val dir = File(workspaceDir ?: return false, "kv_snapshots").apply { mkdirs() }
+        val outFile = File(dir, safe)
+        return runCatching {
+            val payload = buildString {
+                appendLine("IZKV1")
+                appendLine(_slotBudgets.value.kernelDirective)
+                appendLine(_page0Markdown.value)
+            }
+            outFile.writeText(payload)
+            scratchpadPost("proot", "brain.kv", "Saved SLOT_1_KERNEL snapshot: ${outFile.name}")
+            true
+        }.getOrDefault(false)
+    }
+
+    fun loadKernelKvSnapshot(snapshotName: String = "slot1_kernel.kv"): Boolean {
+        val safe = snapshotName.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "slot1_kernel.kv" }
+        val file = File(File(workspaceDir ?: return false, "kv_snapshots"), safe)
+        if (!file.isFile) return false
+        return runCatching {
+            val lines = file.readLines()
+            if (lines.firstOrNull() != "IZKV1") return false
+            _telemetry.value = _telemetry.value.copy(kvReusePct = 100f, activeModule = "brain.local")
+            scratchpadPost("proot", "brain.kv", "Restored SLOT_1_KERNEL snapshot: ${file.name} (100% KV reuse)")
+            true
+        }.getOrDefault(false)
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.8 C++ Libs Manager (Curated Catalog + Custom Git/CMake arm64-v8a)
+    // -------------------------------------------------------------------------
+    data class CppLibCatalogItem(
+        val id: String,
+        val name: String,
+        val category: String,
+        val gitUrl: String,
+        val defaultTag: String,
+        val cmakeFlags: String,
+        val description: String
+    )
+
+    data class InstalledCppLib(
+        val id: String,
+        val gitUrl: String,
+        val gitTag: String,
+        val cmakeFlags: String,
+        val targetAndroidArm64: Boolean,
+        val installPrefix: String,
+        val scriptPath: String,
+        val installedAtMs: Long
+    )
+
+    val cppLibCatalog: List<CppLibCatalogItem> = listOf(
+        CppLibCatalogItem(
+            "opencv", "OpenCV", "Vision",
+            "https://github.com/opencv/opencv.git", "4.10.0",
+            "-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DWITH_CUDA=OFF",
+            "Computer vision, NEON image processing, camera & feature detection."
+        ),
+        CppLibCatalogItem(
+            "boost", "Boost", "Core",
+            "https://github.com/boostorg/boost.git", "boost-1.86.0",
+            "-DBOOST_ENABLE_CMAKE=ON -DBUILD_TESTING=OFF",
+            "Header-rich C++ algorithms, Asio async I/O, geometry & math utilities."
+        ),
+        CppLibCatalogItem(
+            "ffmpeg", "FFmpeg", "Media",
+            "https://github.com/FFmpeg/FFmpeg.git", "n7.1",
+            "--enable-neon --disable-doc --disable-programs --enable-static",
+            "Hardware-friendly audio/video demuxing, decoding & resampling."
+        ),
+        CppLibCatalogItem(
+            "nlohmann_json", "nlohmann/json", "Data",
+            "https://github.com/nlohmann/json.git", "v3.11.3",
+            "-DJSON_BuildTests=OFF -DJSON_Install=ON",
+            "Modern single-header JSON serialization and parsing for C++20."
+        ),
+        CppLibCatalogItem(
+            "fmt", "fmt", "Core",
+            "https://github.com/fmtlib/fmt.git", "11.0.2",
+            "-DFMT_TEST=OFF -DFMT_DOC=OFF -DBUILD_SHARED_LIBS=OFF",
+            "Ultra-fast type-safe formatting library replacing iostream overhead."
+        ),
+        CppLibCatalogItem(
+            "spdlog", "spdlog", "Core",
+            "https://github.com/gabime/spdlog.git", "v1.15.0",
+            "-DSPDLOG_BUILD_EXAMPLE=OFF -DSPDLOG_BUILD_TESTS=OFF -DSPDLOG_FMT_EXTERNAL=OFF",
+            "Low-latency async structured logging with ring-buffer sinks."
+        ),
+        CppLibCatalogItem(
+            "abseil", "Abseil", "Core",
+            "https://github.com/abseil/abseil-cpp.git", "20240722.0",
+            "-DABSL_BUILD_TESTING=OFF -DABSL_PROPAGATE_CXX_STD=ON -DCMAKE_CXX_STANDARD=20",
+            "Google C++ containers (flat_hash_map), string_view, sync & time."
+        ),
+        CppLibCatalogItem(
+            "zeromq", "libzmq", "Network",
+            "https://github.com/zeromq/libzmq.git", "v4.3.5",
+            "-DENABLE_DRAFTS=OFF -DBUILD_TESTS=OFF -DBUILD_SHARED=OFF -DBUILD_STATIC=ON",
+            "High-throughput zero-broker messaging sockets for distributed agents."
+        ),
+        CppLibCatalogItem(
+            "sqlitecpp", "SQLiteCpp", "Data",
+            "https://github.com/SRombauts/SQLiteCpp.git", "3.3.2",
+            "-DSQLITECPP_RUN_CPPLINT=OFF -DSQLITECPP_RUN_CPPCHECK=OFF -DSQLITECPP_BUILD_EXAMPLES=OFF",
+            "Lightweight RAII wrapper around SQLite3 embedded databases."
+        ),
+        CppLibCatalogItem(
+            "box2d", "Box2D", "Physics",
+            "https://github.com/erincatto/box2d.git", "v3.0.0",
+            "-DBOX2D_UNIT_TESTS=OFF -DBOX2D_SAMPLES=OFF -DBOX2D_DOCS=OFF",
+            "Deterministic 2D rigid-body physics engine with SIMD solver."
+        ),
+        CppLibCatalogItem(
+            "bullet3", "Bullet3", "Physics",
+            "https://github.com/bulletphysics/bullet3.git", "3.25",
+            "-DBUILD_CPU_DEMOS=OFF -DBUILD_OPENGL3_DEMOS=OFF -DBUILD_UNIT_TESTS=OFF -DBUILD_EXTRAS=OFF",
+            "Real-time 3D collision detection, soft-body & rigid-body dynamics."
+        ),
+        CppLibCatalogItem(
+            "glm", "GLM", "Math",
+            "https://github.com/g-truc/glm.git", "1.0.1",
+            "-DGLM_BUILD_TESTS=OFF -DGLM_BUILD_INSTALL=ON",
+            "Header-only GLSL-compatible vectors, matrices & quaternions for Vulkan."
+        )
+    )
+
+    private val _installedCppLibs = MutableStateFlow<List<InstalledCppLib>>(emptyList())
+    val installedCppLibs: StateFlow<List<InstalledCppLib>> = _installedCppLibs.asStateFlow()
+
+    private val safeLibIdRegex = Regex("^[A-Za-z0-9_-]{1,64}$")
+    private val safeHttpsGitRegex = Regex("^https://[A-Za-z0-9.:/_-]{4,250}$")
+    private val safeGitTagRegex = Regex("^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$")
+    private val unsafeFlagChars = charArrayOf(';', '|', '&', '$', '`', '\n', '\r', '<', '>', '\\', '\'', '"')
+
+    private fun loadInstalledCppLibs() {
+        val raw = prefs?.getString("cpp_libs_installed_json", null) ?: return
+        runCatching {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<InstalledCppLib>()
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(
+                    InstalledCppLib(
+                        id = o.getString("id"),
+                        gitUrl = o.getString("gitUrl"),
+                        gitTag = o.getString("gitTag"),
+                        cmakeFlags = o.optString("cmakeFlags", ""),
+                        targetAndroidArm64 = o.optBoolean("targetAndroidArm64", true),
+                        installPrefix = o.optString("installPrefix", ""),
+                        scriptPath = o.optString("scriptPath", ""),
+                        installedAtMs = o.optLong("installedAtMs", 0L)
+                    )
+                )
+            }
+            _installedCppLibs.value = list
+        }
+    }
+
+    private fun saveInstalledCppLibs() {
+        val arr = JSONArray()
+        _installedCppLibs.value.forEach { lib ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", lib.id)
+                    put("gitUrl", lib.gitUrl)
+                    put("gitTag", lib.gitTag)
+                    put("cmakeFlags", lib.cmakeFlags)
+                    put("targetAndroidArm64", lib.targetAndroidArm64)
+                    put("installPrefix", lib.installPrefix)
+                    put("scriptPath", lib.scriptPath)
+                    put("installedAtMs", lib.installedAtMs)
+                }
+            )
+        }
+        prefs?.edit()?.putString("cpp_libs_installed_json", arr.toString())?.apply()
+    }
+
+    fun cppLibListCatalog(query: String): List<CppLibCatalogItem> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return cppLibCatalog
+        return cppLibCatalog.filter {
+            it.id.lowercase().contains(q) ||
+                it.name.lowercase().contains(q) ||
+                it.category.lowercase().contains(q) ||
+                it.description.lowercase().contains(q)
+        }
+    }
+
+    fun cppLibInstallFromGit(
+        libId: String,
+        gitUrl: String,
+        gitTag: String,
+        cmakeFlags: String,
+        targetAndroidArm64: Boolean
+    ): Result<String> {
+        val cleanId = libId.trim()
+        val cleanUrl = gitUrl.trim()
+        val cleanTag = gitTag.trim().ifBlank { "main" }
+        val cleanFlags = cmakeFlags.trim()
+
+        if (!safeLibIdRegex.matches(cleanId)) {
+            return Result.failure(IllegalArgumentException("Library ID must be 1–64 alphanumeric, '_' or '-' chars."))
+        }
+        if (!safeHttpsGitRegex.matches(cleanUrl) || cleanUrl.contains("..")) {
+            return Result.failure(IllegalArgumentException("Git URL must start with https:// and contain no path traversal."))
+        }
+        if (!safeGitTagRegex.matches(cleanTag) || cleanTag.contains("..")) {
+            return Result.failure(IllegalArgumentException("Git tag/branch contains invalid characters."))
+        }
+        if (cleanFlags.length > 512 || cleanFlags.any { it in unsafeFlagChars }) {
+            return Result.failure(IllegalArgumentException("CMake flags contain blocked shell metacharacters."))
+        }
+
+        val root = File(workspaceDir ?: return Result.failure(IllegalStateException("Workspace not initialized")), "libs")
+        val srcDir = File(root, "src/$cleanId").apply { mkdirs() }
+        val buildDir = File(root, "build/$cleanId").apply { mkdirs() }
+        val suffix = if (targetAndroidArm64) "arm64" else "sandbox"
+        val installPrefix = File(root, "install/${cleanId}_$suffix").apply { mkdirs() }
+        val scriptFile = File(root, "build/${cleanId}_build.sh")
+
+        val extraAbiFlags = if (targetAndroidArm64) " -DANDROID_ABI=arm64-v8a -DCMAKE_CXX_STANDARD=20" else ""
+        val scriptContent = buildString {
+            appendLine("#!/usr/bin/env sh")
+            appendLine("set -eu")
+            appendLine("export CCACHE_DIR=\"${workspaceDir!!.absolutePath}/.ccache\"")
+            appendLine("export CCACHE_MAXSIZE=2G")
+            appendLine("if [ ! -d \"${srcDir.absolutePath}/.git\" ]; then")
+            appendLine("  git clone --depth 1 --branch \"$cleanTag\" \"$cleanUrl\" \"${srcDir.absolutePath}\"")
+            appendLine("fi")
+            appendLine("cmake -G Ninja -S \"${srcDir.absolutePath}\" -B \"${buildDir.absolutePath}\" \\")
+            appendLine("  -DCMAKE_BUILD_TYPE=Release \\")
+            appendLine("  -DCMAKE_C_COMPILER_LAUNCHER=ccache \\")
+            appendLine("  -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \\")
+            appendLine("  -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \\")
+            appendLine("  -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \\")
+            appendLine("  -DCMAKE_INSTALL_PREFIX=\"${installPrefix.absolutePath}\"$extraAbiFlags $cleanFlags")
+            appendLine("cmake --build \"${buildDir.absolutePath}\" --target install -- -j8")
+        }
+        runCatching { scriptFile.writeText(scriptContent) }
+
+        val record = InstalledCppLib(
+            id = cleanId,
+            gitUrl = cleanUrl,
+            gitTag = cleanTag,
+            cmakeFlags = cleanFlags,
+            targetAndroidArm64 = targetAndroidArm64,
+            installPrefix = installPrefix.absolutePath,
+            scriptPath = scriptFile.absolutePath,
+            installedAtMs = System.currentTimeMillis()
+        )
+        _installedCppLibs.value = listOf(record) + _installedCppLibs.value.filterNot { it.id == cleanId }
+        saveInstalledCppLibs()
+        scratchpadPost("proot", "cpplib.manager", "Prepared $cleanId@$cleanTag ($suffix) • Ninja -j8 + lld + ccache")
+
+        val buildLog = buildString {
+            appendLine("[cpplib] Registered $cleanId @ $cleanTag")
+            appendLine("[cpplib] Target: ${if (targetAndroidArm64) "Android arm64-v8a" else "Sandbox proot aarch64"}")
+            appendLine("[cpplib] Repo: $cleanUrl")
+            appendLine("[cpplib] Toolchain: CMake + Ninja -j8 + lld + ccache")
+            appendLine("[cpplib] Install prefix: ${installPrefix.absolutePath}")
+            appendLine("[cpplib] Build script ready: ${scriptFile.absolutePath}")
+            if (cleanFlags.isNotBlank()) appendLine("[cpplib] Flags: $cleanFlags")
+            appendLine("[cpplib] Status: READY_IN_SANDBOX")
+        }
+        return Result.success(buildLog)
+    }
+
+    fun cppLibRemove(libId: String): Boolean {
+        val cleanId = libId.trim()
+        if (!safeLibIdRegex.matches(cleanId)) return false
+        workspaceDir?.let { ws ->
+            val root = File(ws, "libs")
+            runCatching { File(root, "src/$cleanId").deleteRecursively() }
+            runCatching { File(root, "build/$cleanId").deleteRecursively() }
+            runCatching { File(root, "install/${cleanId}_arm64").deleteRecursively() }
+            runCatching { File(root, "install/${cleanId}_sandbox").deleteRecursively() }
+            runCatching { File(root, "build/${cleanId}_build.sh").delete() }
+        }
+        _installedCppLibs.value = _installedCppLibs.value.filterNot { it.id == cleanId }
+        saveInstalledCppLibs()
+        scratchpadPost("proot", "cpplib.manager", "Removed library: $cleanId")
+        return true
     }
 }

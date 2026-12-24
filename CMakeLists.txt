@@ -127,6 +127,8 @@ add_library(izanami_core SHARED
     native/src/research_scaler.cpp
     native/src/asset_library.cpp
     native/src/code_auditor.cpp
+    native/src/cpp_lib_manager.cpp
+    native/src/spsc_gesture_ring.cpp
 )
 
 target_include_directories(izanami_core PUBLIC native/include)

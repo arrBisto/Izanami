@@ -37,6 +37,8 @@ public:
     void interrupt() noexcept;
     int32_t set_slot_budgets(const slot_budget_pod_t& budgets) noexcept;
     int32_t set_draft_model(const char* draft_gguf_path, int32_t n_draft_tokens) noexcept;
+    int32_t save_kernel_kv_snapshot(const char* snapshot_path) noexcept;
+    int32_t load_kernel_kv_snapshot(const char* snapshot_path) noexcept;
     bool is_model_loaded() const noexcept;
     float last_kv_reuse_pct() const noexcept;
     float last_tokens_per_sec() const noexcept;

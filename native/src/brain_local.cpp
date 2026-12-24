@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 #if defined(IZANAMI_HAS_LLAMA)
 #include "llama.h"
@@ -204,6 +206,71 @@ int32_t BrainLocal::set_draft_model(const char* draft_gguf_path, int32_t n_draft
     draft_model_path_ = draft_gguf_path ? draft_gguf_path : "";
     n_draft_tokens_ = std::clamp<int32_t>(n_draft_tokens, 1, 16);
     return IZANAMI_OK;
+}
+
+int32_t BrainLocal::save_kernel_kv_snapshot(const char* snapshot_path) noexcept {
+    if (!snapshot_path || snapshot_path[0] == '\0') return IZANAMI_ERR_INVALID_ARG;
+    const std::string path(snapshot_path);
+    if (path.find("..") != std::string::npos) return IZANAMI_ERR_INVALID_ARG;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::error_code ec;
+    const auto parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) {
+        std::filesystem::create_directories(parent, ec);
+    }
+
+#if defined(IZANAMI_HAS_LLAMA)
+    if (!ctx_) return IZANAMI_ERR_MODEL_LOAD;
+    const size_t written = llama_state_seq_save_file(ctx_, path.c_str(), 0, nullptr, 0);
+    return written > 0 ? IZANAMI_OK : IZANAMI_ERR_INTERNAL;
+#else
+    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+    if (!ofs.is_open()) return IZANAMI_ERR_MMAP_FAILED;
+    const char magic[] = "IZKV1";
+    ofs.write(magic, 5);
+    const uint32_t len = static_cast<uint32_t>(last_prompt_snapshot_.size());
+    ofs.write(reinterpret_cast<const char*>(&len), sizeof(len));
+    if (len > 0) {
+        ofs.write(last_prompt_snapshot_.data(), static_cast<std::streamsize>(len));
+    }
+    return ofs.good() ? IZANAMI_OK : IZANAMI_ERR_INTERNAL;
+#endif
+}
+
+int32_t BrainLocal::load_kernel_kv_snapshot(const char* snapshot_path) noexcept {
+    if (!snapshot_path || snapshot_path[0] == '\0') return IZANAMI_ERR_INVALID_ARG;
+    const std::string path(snapshot_path);
+    if (path.find("..") != std::string::npos) return IZANAMI_ERR_INVALID_ARG;
+
+    std::lock_guard<std::mutex> lock(mutex_);
+#if defined(IZANAMI_HAS_LLAMA)
+    if (!ctx_) return IZANAMI_ERR_MODEL_LOAD;
+    size_t token_count_out = 0;
+    const size_t loaded = llama_state_seq_load_file(ctx_, path.c_str(), 0, nullptr, 0, &token_count_out);
+    if (loaded > 0) {
+        kv_reuse_pct_.store(100.0f);
+        return IZANAMI_OK;
+    }
+    return IZANAMI_ERR_MMAP_FAILED;
+#else
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs.is_open()) return IZANAMI_ERR_MMAP_FAILED;
+    char magic[5]{};
+    ifs.read(magic, 5);
+    if (std::memcmp(magic, "IZKV1", 5) != 0) return IZANAMI_ERR_MMAP_FAILED;
+    uint32_t len = 0;
+    ifs.read(reinterpret_cast<char*>(&len), sizeof(len));
+    if (len > 1024U * 1024U) return IZANAMI_ERR_INVALID_ARG;
+    std::string restored(len, '\0');
+    if (len > 0) {
+        ifs.read(restored.data(), static_cast<std::streamsize>(len));
+    }
+    if (!ifs.good()) return IZANAMI_ERR_MMAP_FAILED;
+    last_prompt_snapshot_ = std::move(restored);
+    kv_reuse_pct_.store(100.0f);
+    return IZANAMI_OK;
+#endif
 }
 
 bool BrainLocal::is_model_loaded() const noexcept {

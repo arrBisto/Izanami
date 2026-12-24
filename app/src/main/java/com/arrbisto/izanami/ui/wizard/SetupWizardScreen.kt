@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -49,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,16 +59,22 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arrbisto.izanami.jni.AvatarDisplayMode
 import com.arrbisto.izanami.jni.AvatarMorph
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.jni.ScannedModelItem
+import com.arrbisto.izanami.service.DistroInstallPhase
 import com.arrbisto.izanami.service.IzanamiAccessibilityService
 import com.arrbisto.izanami.service.ProotBootstrapManager
 import com.arrbisto.izanami.ui.theme.GlassPanel
 import com.arrbisto.izanami.ui.theme.IzanamiAvatarCanvas
 import com.arrbisto.izanami.ui.theme.IzanamiPalette
+import com.arrbisto.izanami.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 @Composable
 fun SetupWizardScreen(
@@ -74,6 +82,9 @@ fun SetupWizardScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val installState by ProotBootstrapManager.installState.collectAsStateWithLifecycle()
+    var installJob by remember { mutableStateOf<Job?>(null) }
     var step by remember { mutableIntStateOf(0) }
     var selectedDistro by remember { mutableStateOf(NativeIzanamiBridge.getSelectedDistro()) }
     var modelFolder by remember { mutableStateOf(NativeIzanamiBridge.getModelsFolder()) }
@@ -217,6 +228,7 @@ fun SetupWizardScreen(
                     )
                     ProotBootstrapManager.supportedDistros.forEach { distro ->
                         val active = selectedDistro == distro.id
+                        val isInstalled = ProotBootstrapManager.isDistroInstalled(context, distro.id)
                         GlassPanel(
                             tint = if (active) IzanamiPalette.Emerald else IzanamiPalette.Slate,
                             modifier = Modifier
@@ -234,11 +246,132 @@ fun SetupWizardScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text("${distro.name} (${distro.estSize})", style = MaterialTheme.typography.titleSmall)
-                                    Text(distro.tag, style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Cyan)
+                                    Text(
+                                        if (isInstalled) "${distro.tag} • INSTALLED" else distro.tag,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (isInstalled) IzanamiPalette.Emerald else IzanamiPalette.Cyan
+                                    )
                                     Text(distro.description, style = MaterialTheme.typography.bodySmall)
                                 }
                                 if (active) {
                                     Icon(Icons.Filled.CheckCircle, "Selected", tint = IzanamiPalette.Emerald)
+                                }
+                            }
+                        }
+                    }
+
+                    val busy = installState.phase == DistroInstallPhase.DOWNLOADING ||
+                        installState.phase == DistroInstallPhase.VERIFYING ||
+                        installState.phase == DistroInstallPhase.EXTRACTING ||
+                        installState.phase == DistroInstallPhase.CONFIGURING
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!busy) {
+                                    installJob = scope.launch {
+                                        ProotBootstrapManager.downloadAndInstallDistro(context, selectedDistro)
+                                    }
+                                }
+                            },
+                            enabled = !busy,
+                            colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Cyan, contentColor = Color.Black),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("wizard_install_distro_button")
+                        ) {
+                            Text(if (busy) "${installState.phase.name}..." else "Download & Install ${selectedDistro.uppercase()}")
+                        }
+                        if (busy) {
+                            Surface(
+                                onClick = { installJob?.cancel() },
+                                shape = RoundedCornerShape(24.dp),
+                                color = IzanamiPalette.Crimson.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, IzanamiPalette.Crimson),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("wizard_cancel_distro_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("Cancel", color = IzanamiPalette.Crimson, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    if (installState.phase != DistroInstallPhase.IDLE || installState.consoleLines.isNotEmpty()) {
+                        GlassPanel(
+                            tint = when (installState.phase) {
+                                DistroInstallPhase.COMPLETED -> IzanamiPalette.Emerald
+                                DistroInstallPhase.FAILED -> IzanamiPalette.Crimson
+                                else -> IzanamiPalette.Cyan
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val dlMb = installState.bytesDownloaded / (1024f * 1024f)
+                                val totMb = installState.totalBytes / (1024f * 1024f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${installState.distroId.uppercase()} • ${installState.phase.name}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = IzanamiPalette.Cyan
+                                    )
+                                    Text(
+                                        text = if (installState.phase == DistroInstallPhase.DOWNLOADING) {
+                                            "${"%.1f".format(dlMb)} / ${if (totMb > 0) "%.1f".format(totMb) else "?"} MB • ${"%.1f".format(installState.speedMbPerSec)} MB/s"
+                                        } else if (installState.filesExtracted > 0) {
+                                            "${installState.filesExtracted} files"
+                                        } else {
+                                            ""
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = IzanamiPalette.Emerald
+                                    )
+                                }
+                                if (busy) {
+                                    if (installState.totalBytes > 0L && installState.phase == DistroInstallPhase.DOWNLOADING) {
+                                        LinearProgressIndicator(
+                                            progress = { installState.progress },
+                                            color = IzanamiPalette.Emerald,
+                                            trackColor = Color(0xFF1A222E),
+                                            modifier = Modifier.fillMaxWidth().height(6.dp)
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            color = IzanamiPalette.Cyan,
+                                            trackColor = Color(0xFF1A222E),
+                                            modifier = Modifier.fillMaxWidth().height(6.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF05070B),
+                                    border = BorderStroke(1.dp, IzanamiPalette.BorderSpec),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = installState.consoleLines.takeLast(12).joinToString("\n"),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 10.sp,
+                                        lineHeight = 14.sp,
+                                        color = Color(0xFFB7F4D8),
+                                        modifier = Modifier.padding(10.dp)
+                                    )
                                 }
                             }
                         }

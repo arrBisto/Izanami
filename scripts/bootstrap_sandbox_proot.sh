@@ -5,13 +5,18 @@ export DEBIAN_FRONTEND=noninteractive
 WORKSPACE_DIR="${IZANAMI_WORKSPACE:-/shared/workspace}"
 IPC_DIR="${IZANAMI_IPC:-/shared/ipc}"
 
-mkdir -p "${WORKSPACE_DIR}/projects" "${WORKSPACE_DIR}/plugins" "${WORKSPACE_DIR}/renders" "${WORKSPACE_DIR}/exports" "${WORKSPACE_DIR}/arenas/assets" "${WORKSPACE_DIR}/rules" "${IPC_DIR}"
+mkdir -p "${WORKSPACE_DIR}/projects" "${WORKSPACE_DIR}/plugins" "${WORKSPACE_DIR}/renders" "${WORKSPACE_DIR}/exports" "${WORKSPACE_DIR}/arenas/assets" "${WORKSPACE_DIR}/rules" "${WORKSPACE_DIR}/.ccache" "${WORKSPACE_DIR}/libs" "${IPC_DIR}"
+
+export CCACHE_DIR="${WORKSPACE_DIR}/.ccache"
+export CCACHE_MAXSIZE="2G"
+export CMAKE_GENERATOR="Ninja"
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-8}"
 
 echo "[izanami-bootstrap] Detecting distro package manager..."
 if command -v apt-get >/dev/null 2>&1; then
     apt-get update -y
     apt-get install -y --no-install-recommends \
-        ca-certificates curl wget pkg-config build-essential \
+        ca-certificates curl wget pkg-config build-essential ccache \
         clang clang-tidy cppcheck llvm lld cmake ninja-build git \
         libsymengine-dev libeigen3-dev libgsl-dev \
         libcapstone-dev libunicorn-dev libkeystone-dev \
@@ -23,7 +28,7 @@ if command -v apt-get >/dev/null 2>&1; then
 elif command -v apk >/dev/null 2>&1; then
     apk update
     apk add --no-cache \
-        ca-certificates curl wget pkgconfig build-base \
+        ca-certificates curl wget pkgconfig build-base ccache \
         clang clang-extra-tools cppcheck llvm lld cmake ninja git \
         eigen-dev gsl-dev capstone-dev unicorn-dev \
         radare2 gdb openjdk21-jre \
@@ -31,7 +36,7 @@ elif command -v apk >/dev/null 2>&1; then
         tshark blender unzip || true
 elif command -v pacman >/dev/null 2>&1; then
     pacman -Syu --noconfirm \
-        base-devel clang cppcheck llvm lld cmake ninja git \
+        base-devel ccache clang cppcheck llvm lld cmake ninja git \
         eigen gsl capstone unicorn keystone \
         radare2 rizin gdb jre21-openjdk \
         python python-pip python-click python-sympy python-scipy \
@@ -148,11 +153,106 @@ if command -v npm >/dev/null 2>&1; then
     fi
 fi
 
-if [ -f "${WORKSPACE_DIR}/native/daemon/izanami_verifierd.cpp" ]; then
-    echo "[izanami-bootstrap] Building izanami_verifierd daemon..."
-    cmake -S "${WORKSPACE_DIR}" -B "${WORKSPACE_DIR}/build-daemon" \
-        -DIZANAMI_BUILD_DAEMON=ON -DCMAKE_BUILD_TYPE=Release
-    cmake --build "${WORKSPACE_DIR}/build-daemon" --target izanami_verifierd -j"$(nproc)"
+# Configure persistent fast build profile (ccache + lld + ninja -j8)
+cat > /etc/profile.d/izanami_speed.sh <<'PROFEOF'
+export CCACHE_DIR="${IZANAMI_WORKSPACE:-/shared/workspace}/.ccache"
+export CCACHE_MAXSIZE="2G"
+export CMAKE_GENERATOR="Ninja"
+export CMAKE_C_COMPILER_LAUNCHER="ccache"
+export CMAKE_CXX_COMPILER_LAUNCHER="ccache"
+export CMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"
+export CMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld"
+export NINJA_STATUS="[%f/%t %es] "
+alias ninja8="ninja -j8"
+PROFEOF
+chmod 644 /etc/profile.d/izanami_speed.sh
+
+# Create persistent warm AF_UNIX worker daemon to eliminate proot cold-start latency
+cat > /usr/local/bin/izanami_worker_daemon.py <<'DAEMONEOF'
+#!/usr/bin/env python3
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+
+SOCK_PATH = os.environ.get("IZANAMI_WORKER_SOCK", "/shared/ipc/izanami_worker.sock")
+WORKSPACE = os.environ.get("IZANAMI_WORKSPACE", "/shared/workspace")
+
+if os.path.exists(SOCK_PATH):
+    os.unlink(SOCK_PATH)
+
+os.makedirs(os.path.dirname(SOCK_PATH), exist_ok=True)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(SOCK_PATH)
+os.chmod(SOCK_PATH, 0o600)
+srv.listen(8)
+
+running = True
+def _stop(_sig, _frame):
+    global running
+    running = False
+
+signal.signal(signal.SIGTERM, _stop)
+signal.signal(signal.SIGINT, _stop)
+
+while running:
+    try:
+        conn, _ = srv.accept()
+    except OSError:
+        break
+    with conn:
+        raw = b""
+        while b"\n" not in raw and len(raw) < 65536:
+            chunk = conn.recv(4096)
+            if not chunk:
+                break
+            raw += chunk
+        line = raw.split(b"\n", 1)[0].decode("utf-8", errors="replace").strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            conn.sendall(b'{"ok":false,"error":"invalid_json"}\n')
+            continue
+        op = req.get("op", "ping")
+        if op == "ping":
+            conn.sendall(b'{"ok":true,"status":"warm","build":"ninja -j8 + lld + ccache"}\n')
+        elif op == "exec":
+            argv = req.get("argv", [])
+            if not isinstance(argv, list) or not argv or not all(isinstance(x, str) for x in argv):
+                conn.sendall(b'{"ok":false,"error":"invalid_argv"}\n')
+                continue
+            env = os.environ.copy()
+            env["CCACHE_DIR"] = os.path.join(WORKSPACE, ".ccache")
+            proc = subprocess.run(argv, cwd=WORKSPACE, env=env, capture_output=True, text=True, timeout=600)
+            resp = json.dumps({"ok": proc.returncode == 0, "rc": proc.returncode, "out": proc.stdout[-8192:] + proc.stderr[-4096:]})
+            conn.sendall((resp + "\n").encode("utf-8"))
+        elif op == "shutdown":
+            conn.sendall(b'{"ok":true,"status":"stopping"}\n')
+            running = False
+        else:
+            conn.sendall(b'{"ok":false,"error":"unknown_op"}\n')
+
+srv.close()
+if os.path.exists(SOCK_PATH):
+    os.unlink(SOCK_PATH)
+DAEMONEOF
+chmod +x /usr/local/bin/izanami_worker_daemon.py
+
+if command -v ccache >/dev/null 2>&1; then
+    ccache --max-size=2G || true
 fi
 
-echo "[izanami-bootstrap] Sandbox environment ready (ARM64 Compilation, 3D Rendering, CLI-Anything, Audit & Verification)."
+if [ -f "${WORKSPACE_DIR}/native/daemon/izanami_verifierd.cpp" ]; then
+    echo "[izanami-bootstrap] Building izanami_verifierd daemon (Ninja -j8 + lld + ccache)..."
+    cmake -G Ninja -S "${WORKSPACE_DIR}" -B "${WORKSPACE_DIR}/build-daemon" \
+        -DIZANAMI_BUILD_DAEMON=ON -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+        -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"
+    cmake --build "${WORKSPACE_DIR}/build-daemon" --target izanami_verifierd -- -j8
+fi
+
+echo "[izanami-bootstrap] Sandbox environment ready (Ninja -j8, lld, ccache, warm AF_UNIX worker, Audit & Verification)."

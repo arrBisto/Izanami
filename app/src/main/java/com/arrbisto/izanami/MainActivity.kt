@@ -35,6 +35,7 @@ import com.arrbisto.izanami.ui.tabs.BotLabAvatarStudioTab
 import com.arrbisto.izanami.ui.tabs.BotStudioHubScreen
 import com.arrbisto.izanami.ui.tabs.BotSwarmSpecLabTab
 import com.arrbisto.izanami.ui.tabs.ChatTab
+import com.arrbisto.izanami.ui.tabs.CppLibsManagerTab
 import com.arrbisto.izanami.ui.tabs.GameCopilotTab
 import com.arrbisto.izanami.ui.tabs.GameLabHubScreen
 import com.arrbisto.izanami.ui.tabs.GodotBlenderStudioTab
@@ -252,6 +253,7 @@ private fun IzanamiRootApp(
                 onHome = { goHome() }
             )
             route == "assets" -> AssetsHubScreen(onBack = { pop() }, onHome = { goHome() })
+            route == "cpp_libs" -> CppLibsManagerTab(onBack = { pop() }, onHome = { goHome() })
             route.startsWith("plugin/") -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             else -> FrostedLauncherScreen(onOpenRoute = { navigate(it) }, onStartOverlay = onStartOverlay)
         }

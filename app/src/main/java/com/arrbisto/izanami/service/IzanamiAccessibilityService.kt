@@ -52,6 +52,22 @@ class IzanamiAccessibilityService : AccessibilityService() {
         }
         walk(root)
         NativeIzanamiBridge.pushScreenState(pkg, summary.toString())
+        drainGestureRing()
+    }
+
+    fun drainGestureRing(maxPerTick: Int = 8): Int {
+        var processed = 0
+        while (processed < maxPerTick) {
+            val action = NativeIzanamiBridge.ringPopGesture() ?: break
+            when (action.actionType) {
+                1 -> dispatchTap(action.x1, action.y1, action.durationMs.toLong().coerceIn(32L, 400L))
+                2 -> dispatchSwipe(action.x1, action.y1, action.x2, action.y2, action.durationMs.toLong().coerceIn(80L, 1200L))
+                4 -> performGlobalAction(GLOBAL_ACTION_BACK)
+                5 -> performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+            processed++
+        }
+        return processed
     }
 
     override fun onInterrupt() = Unit

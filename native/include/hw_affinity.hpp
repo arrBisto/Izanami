@@ -5,6 +5,7 @@
 
 #if defined(__linux__) || defined(__ANDROID__)
 #include <sched.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -43,6 +44,17 @@ inline bool configure_vulkan_shader_cache(const char* cache_dir) noexcept {
     }
 #if defined(__linux__) || defined(__ANDROID__)
     return setenv("GGML_VK_CACHE_DIR", cache_dir, 1) == 0;
+#else
+    return true;
+#endif
+}
+
+inline bool prewarm_mmap_region(void* addr, size_t len) noexcept {
+    if (!addr || len == 0) {
+        return false;
+    }
+#if defined(__linux__) || defined(__ANDROID__)
+    return madvise(addr, len, MADV_WILLNEED) == 0;
 #else
     return true;
 #endif

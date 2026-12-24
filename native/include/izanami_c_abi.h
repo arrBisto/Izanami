@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define IZANAMI_ABI_VERSION 7
+#define IZANAMI_ABI_VERSION 8
 
 typedef enum {
     IZANAMI_OK = 0,
@@ -416,6 +416,25 @@ int32_t izanami_audit_run(const char* target_path,
                           char* out_unified_json,
                           size_t buf_len,
                           uint32_t* out_critical_count);
+
+// v0.8 C++ Libs Manager (Git/CMake arm64-v8a & sandbox builder using Ninja -j8 + lld + ccache)
+int32_t izanami_cpplib_list_catalog(const char* search_query, char* out_json_buf, size_t buf_len);
+int32_t izanami_cpplib_install_from_git(const char* lib_id,
+                                        const char* git_url,
+                                        const char* git_tag,
+                                        const char* cmake_flags,
+                                        bool target_android_arm64,
+                                        char* out_build_log,
+                                        size_t log_len);
+int32_t izanami_cpplib_list_installed(char* out_json_buf, size_t buf_len);
+int32_t izanami_cpplib_remove(const char* lib_id);
+
+// v0.8 Zero-Allocation Lock-Free SPSC Gesture Ring Buffer (DirectByteBuffer)
+int32_t izanami_ring_bind_shared_buffer(void* direct_ptr, size_t capacity_bytes);
+
+// v0.8 Persistent Kernel KV-Cache Snapshot (Instant Cold-Start Warmup)
+int32_t izanami_brain_save_kernel_kv_snapshot(const char* snapshot_path);
+int32_t izanami_brain_load_kernel_kv_snapshot(const char* snapshot_path);
 
 #ifdef __cplusplus
 }

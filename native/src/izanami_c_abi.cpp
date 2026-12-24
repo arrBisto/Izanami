@@ -7,6 +7,7 @@
 #include "browser_agent_bridge.hpp"
 #include "cli_anything_bridge.hpp"
 #include "code_auditor.hpp"
+#include "cpp_lib_manager.hpp"
 #include "creative_cli_bridge.hpp"
 #include "exclusive_scheduler.hpp"
 #include "game_vision_reflex.hpp"
@@ -25,6 +26,7 @@
 #include "security_vault.hpp"
 #include "self_controller.hpp"
 #include "soul_matrix.hpp"
+#include "spsc_gesture_ring.hpp"
 #include "stem_math_engine.hpp"
 #include "swarm_scratchpad.hpp"
 #include "vector_stroke_engine.hpp"
@@ -70,6 +72,8 @@ struct IzanamiRuntime {
     izanami::ResearchScaler research_scaler{browser_agent, cli_anything, gotchas, hippocampus, arenas.rag, scratchpad};
     izanami::AssetLibrary asset_library{arenas.assets, scratchpad};
     izanami::CodeAuditor code_auditor{scratchpad};
+    izanami::CppLibManager cpp_libs{scratchpad};
+    izanami::SpscGestureRing gesture_ring;
     std::string page0_markdown = "# IZANAMI PAGE 0\n- [SPEC-01] Core engine ready\n- [T-01] Awaiting directive\n";
     std::atomic<bool> initialized{false};
 };
@@ -125,6 +129,7 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
     g_rt->cli_anything.set_socket_path(g_rt->workspace_dir + "/ipc/cli_anything.sock");
     g_rt->research_scaler.set_page0_callback(g_rt->callbacks.on_page0_updated);
     g_rt->code_auditor.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->cpp_libs.set_workspace_dir(g_rt->workspace_dir);
     g_rt->initialized.store(true);
 
     if (g_rt->callbacks.on_page0_updated) {
@@ -615,6 +620,51 @@ int32_t izanami_audit_run(const char* target_path,
                           uint32_t* out_critical_count) {
     if (!g_rt) return IZANAMI_ERR_NOT_INIT;
     return g_rt->code_auditor.run_audit(target_path, language_hint, out_unified_json, buf_len, out_critical_count);
+}
+
+// v0.8 C ABI Exports — C++ Libs Manager
+int32_t izanami_cpplib_list_catalog(const char* search_query, char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cpp_libs.list_catalog_json(search_query, out_json_buf, buf_len);
+}
+
+int32_t izanami_cpplib_install_from_git(const char* lib_id,
+                                        const char* git_url,
+                                        const char* git_tag,
+                                        const char* cmake_flags,
+                                        bool target_android_arm64,
+                                        char* out_build_log,
+                                        size_t log_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cpp_libs.install_from_git(lib_id, git_url, git_tag, cmake_flags, target_android_arm64, out_build_log, log_len);
+}
+
+int32_t izanami_cpplib_list_installed(char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cpp_libs.list_installed_json(out_json_buf, buf_len);
+}
+
+int32_t izanami_cpplib_remove(const char* lib_id) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->cpp_libs.remove(lib_id);
+}
+
+// v0.8 C ABI Exports — Zero-Allocation Lock-Free SPSC Gesture Ring Buffer
+int32_t izanami_ring_bind_shared_buffer(void* direct_ptr, size_t capacity_bytes) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    izanami::prewarm_mmap_region(direct_ptr, capacity_bytes);
+    return g_rt->gesture_ring.bind_shared_buffer(direct_ptr, capacity_bytes);
+}
+
+// v0.8 C ABI Exports — Persistent Kernel KV-Cache Snapshot
+int32_t izanami_brain_save_kernel_kv_snapshot(const char* snapshot_path) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_local.save_kernel_kv_snapshot(snapshot_path);
+}
+
+int32_t izanami_brain_load_kernel_kv_snapshot(const char* snapshot_path) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->brain_local.load_kernel_kv_snapshot(snapshot_path);
 }
 
 } // extern "C"
