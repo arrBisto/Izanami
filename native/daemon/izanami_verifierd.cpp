@@ -37,11 +37,24 @@ std::vector<uint8_t> parse_hex_bytes(const std::string& s) noexcept {
     return out;
 }
 
+std::string json_escape_vd(const std::string& s) noexcept {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '"') out += "\\\"";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else out.push_back(c);
+    }
+    return out;
+}
+
 std::string handle_request(verifier_opcode_t op, target_cpu_arch_t arch, const std::string& payload) noexcept {
     if (op == VERIFIER_OP_MATH_SIMPLIFY || op == VERIFIER_OP_MATH_VERIFY) {
         SymEngine::Expression expr(SymEngine::parse(payload));
         const std::string out = expr.__str__();
-        return "{\"verified\":true,\"result\":\"" + out + "\"}";
+        return "{\"verified\":true,\"result\":\"" + json_escape_vd(out) + "\"}";
     }
     if (op == VERIFIER_OP_ASM_ASSEMBLE) {
         ks_engine* ks = nullptr;
@@ -89,6 +102,10 @@ std::string handle_request(verifier_opcode_t op, target_cpu_arch_t arch, const s
         const uint64_t base = 0x10000;
         uc_mem_map(uc, base, 64 * 1024, UC_PROT_ALL);
         const auto code = parse_hex_bytes(payload);
+        if (code.empty() || code.size() > 64 * 1024) {
+            uc_close(uc);
+            return "{\"verified\":false,\"error\":\"code_size_bounds\"}";
+        }
         uc_mem_write(uc, base, code.data(), code.size());
         const uc_err err = uc_emu_start(uc, base, base + code.size(), 0, 10000);
         uint64_t r0 = 0, sp = 0, pc = 0;
@@ -137,12 +154,17 @@ int main(int argc, char** argv) {
         uint32_t hdr[3]{};
         if (recv(cli, hdr, sizeof(hdr), MSG_WAITALL) == sizeof(hdr) && hdr[2] < 65536) {
             std::string payload(hdr[2], '\0');
-            if (hdr[2] > 0) recv(cli, payload.data(), hdr[2], MSG_WAITALL);
-            const std::string res = handle_request(
-                static_cast<verifier_opcode_t>(hdr[0]),
-                static_cast<target_cpu_arch_t>(hdr[1]),
-                payload);
-            send(cli, res.data(), res.size(), 0);
+            bool payload_ok = true;
+            if (hdr[2] > 0) {
+                payload_ok = (recv(cli, payload.data(), hdr[2], MSG_WAITALL) == static_cast<ssize_t>(hdr[2]));
+            }
+            if (payload_ok) {
+                const std::string res = handle_request(
+                    static_cast<verifier_opcode_t>(hdr[0]),
+                    static_cast<target_cpu_arch_t>(hdr[1]),
+                    payload);
+                (void)send(cli, res.data(), res.size(), 0);
+            }
         }
         close(cli);
     }

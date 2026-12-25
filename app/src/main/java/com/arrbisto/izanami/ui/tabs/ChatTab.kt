@@ -89,6 +89,7 @@ fun ChatTab(
     val voiceCfg by NativeIzanamiBridge.voiceConfig.collectAsStateWithLifecycle()
     val tokenStats by NativeIzanamiBridge.tokenStats.collectAsStateWithLifecycle()
     val remoteId by NativeIzanamiBridge.activeRemoteProfileId.collectAsStateWithLifecycle()
+    val totalHistoryTurns by NativeIzanamiBridge.totalHistoryTurnCount.collectAsStateWithLifecycle()
 
     var prompt by remember { mutableStateOf("") }
     var agentUiMode by remember { mutableStateOf(false) }
@@ -163,17 +164,31 @@ fun ChatTab(
                             style = MaterialTheme.typography.titleSmall,
                             color = IzanamiPalette.Emerald
                         )
+                        val historySuffix = if (totalHistoryTurns > messages.size) {
+                            " • ${messages.size}/$totalHistoryTurns mmap"
+                        } else if (totalHistoryTurns > 0) {
+                            " • $totalHistoryTurns mmap"
+                        } else ""
                         if (remoteId.isNotEmpty()) {
+                            val speedText = if (telemetry.tokensPerSec > 0f) {
+                                " • ${"%.1f".format(telemetry.tokensPerSec)} tok/s"
+                            } else ""
                             Text(
-                                text = "${tokenStats.sessionTotal} tok • ${telemetry.state.label}",
+                                text = "${tokenStats.sessionTotal} tok$speedText$historySuffix",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = IzanamiPalette.TextSecondary
+                                color = IzanamiPalette.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         } else {
+                            val kvText = "KV ${"%.0f".format(telemetry.kvReusePct)}%"
+                            val speedText = "${"%.1f".format(telemetry.tokensPerSec)} tok/s"
                             Text(
-                                text = telemetry.state.label,
+                                text = "$kvText • $speedText$historySuffix",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = IzanamiPalette.TextSecondary
+                                color = IzanamiPalette.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -254,6 +269,29 @@ fun ChatTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
+                if (totalHistoryTurns > messages.size) {
+                    item(key = "load_older_history") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                onClick = { NativeIzanamiBridge.loadOlderHistoryWindow() },
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF0D141C),
+                                border = BorderStroke(1.dp, IzanamiPalette.BorderSpec),
+                                modifier = Modifier.testTag("chat_load_older_button")
+                            ) {
+                                Text(
+                                    text = "Load older (${totalHistoryTurns - messages.size} in mmap)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = IzanamiPalette.Cyan,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
                 items(messages, key = { it.id }) { msg ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),

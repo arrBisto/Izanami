@@ -101,6 +101,7 @@ void BrainLocal::unload_model_locked() noexcept {
     model_path_.clear();
     mmproj_path_.clear();
     last_prompt_snapshot_.clear();
+    last_prompt_tokens_.clear();
 }
 
 int32_t BrainLocal::load_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx) noexcept {
@@ -166,6 +167,7 @@ int32_t BrainLocal::load_model(const char* gguf_path, const char* mmproj_path, i
     model_path_ = gguf_path;
     mmproj_path_ = mmproj_path ? mmproj_path : "";
     last_prompt_snapshot_.clear();
+    last_prompt_tokens_.clear();
 
     if (callbacks_.on_state_changed) {
         callbacks_.on_state_changed(AGENT_STATE_IDLE, 0.0f, 0.0f, requested_label.c_str());
@@ -328,27 +330,50 @@ int32_t BrainLocal::generate(const char* slot1_kernel,
         prompt_tokens.erase(prompt_tokens.begin(), prompt_tokens.begin() + static_cast<std::ptrdiff_t>(drop));
     }
 
-    // Clear KV/recurrent state before evaluating the newly formatted prompt.
-    llama_memory_clear(llama_get_memory(ctx_), true);
+    // Compute exact common token prefix for true KV-cache prefix reuse (SLOT_1 + SLOT_2 locked).
+    const int32_t total_prompt = static_cast<int32_t>(prompt_tokens.size());
+    size_t common_prefix_tokens = 0;
+    const size_t cmp_limit = std::min(last_prompt_tokens_.size(), prompt_tokens.size());
+    while (common_prefix_tokens < cmp_limit &&
+           last_prompt_tokens_[common_prefix_tokens] == static_cast<int32_t>(prompt_tokens[common_prefix_tokens])) {
+        ++common_prefix_tokens;
+    }
+    // Always evaluate at least 1 suffix token so fresh logits are available for sampling.
+    if (common_prefix_tokens >= prompt_tokens.size() && common_prefix_tokens > 0) {
+        --common_prefix_tokens;
+    }
+
+    const float token_reuse = (total_prompt > 0)
+        ? (100.0f * static_cast<float>(common_prefix_tokens) / static_cast<float>(total_prompt))
+        : reuse;
+    kv_reuse_pct_.store(token_reuse);
+
+    llama_memory_t mem = llama_get_memory(ctx_);
+    if (common_prefix_tokens > 0) {
+        // Evict only the modified suffix from seq 0, keeping SLOT_1_KERNEL & SLOT_2_BLUEPRINT cached.
+        llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(common_prefix_tokens), -1);
+    } else {
+        llama_memory_clear(mem, true);
+    }
 
     const auto start = std::chrono::steady_clock::now();
-    int32_t n_decoded_prompt = 0;
-    const int32_t total_prompt = static_cast<int32_t>(prompt_tokens.size());
+    int32_t n_decoded_prompt = static_cast<int32_t>(common_prefix_tokens);
     while (n_decoded_prompt < total_prompt) {
         if (interrupted_.load()) {
             if (callbacks_.on_speech_token) {
                 callbacks_.on_speech_token("", true);
             }
             if (callbacks_.on_state_changed) {
-                callbacks_.on_state_changed(AGENT_STATE_IDLE, tokens_per_sec_.load(), reuse, model_label.c_str());
+                callbacks_.on_state_changed(AGENT_STATE_IDLE, tokens_per_sec_.load(), token_reuse, model_label.c_str());
             }
             return IZANAMI_OK;
         }
         const int32_t chunk_len = std::min<int32_t>(n_batch_, total_prompt - n_decoded_prompt);
         llama_batch batch = llama_batch_get_one(prompt_tokens.data() + n_decoded_prompt, chunk_len);
         if (llama_decode(ctx_, batch) != 0) {
+            last_prompt_tokens_.clear();
             if (callbacks_.on_state_changed) {
-                callbacks_.on_state_changed(AGENT_STATE_ERROR, 0.0f, reuse, model_label.c_str());
+                callbacks_.on_state_changed(AGENT_STATE_ERROR, 0.0f, token_reuse, model_label.c_str());
             }
             if (callbacks_.on_speech_token) {
                 callbacks_.on_speech_token("", true);
@@ -357,6 +382,9 @@ int32_t BrainLocal::generate(const char* slot1_kernel,
         }
         n_decoded_prompt += chunk_len;
     }
+
+    // Store evaluated prompt tokens so the next turn reuses unchanged prefix KV entries.
+    last_prompt_tokens_.assign(prompt_tokens.begin(), prompt_tokens.end());
 
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     llama_sampler* smpl = llama_sampler_chain_init(sparams);
@@ -428,7 +456,7 @@ int32_t BrainLocal::generate(const char* slot1_kernel,
         const float live_tps = static_cast<float>(tok_count) * 1000.0f / static_cast<float>(elapsed_ms);
         tokens_per_sec_.store(live_tps);
         if (callbacks_.on_state_changed) {
-            callbacks_.on_state_changed(AGENT_STATE_THINKING, live_tps, reuse, model_label.c_str());
+            callbacks_.on_state_changed(AGENT_STATE_THINKING, live_tps, token_reuse, model_label.c_str());
         }
 
         llama_batch next_batch = llama_batch_get_one(&new_token, 1);
@@ -451,7 +479,7 @@ int32_t BrainLocal::generate(const char* slot1_kernel,
 
     if (callbacks_.on_state_changed) {
         callbacks_.on_state_changed(rc == IZANAMI_OK ? AGENT_STATE_IDLE : AGENT_STATE_ERROR,
-                                    final_tps, reuse, model_label.c_str());
+                                    final_tps, token_reuse, model_label.c_str());
     }
     if (out_full_response) {
         *out_full_response = std::move(reply);

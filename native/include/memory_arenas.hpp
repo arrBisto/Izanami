@@ -70,6 +70,7 @@ public:
     SparseMmapArena rag;
     SparseMmapArena scratchpad;
     SparseMmapArena assets;
+    SparseMmapArena history;
 };
 
 } // namespace izanami

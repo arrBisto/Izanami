@@ -146,7 +146,7 @@ add_library(izanami_core SHARED
 )
 
 target_include_directories(izanami_core PUBLIC native/include)
-target_compile_definitions(izanami_core PRIVATE IZANAMI_HAS_LLAMA=1)
+target_compile_definitions(izanami_core PRIVATE IZANAMI_HAS_LLAMA=1 IZANAMI_WITH_CURL=1)
 target_compile_options(izanami_core PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
 
 target_link_libraries(izanami_core PRIVATE

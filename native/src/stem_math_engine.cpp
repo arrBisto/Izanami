@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace izanami {
 
@@ -14,29 +15,143 @@ double parse_param(const std::string& input, const char* key, double fallback) n
     if (p == std::string::npos) return fallback;
     return std::strtod(input.c_str() + p + k.size(), nullptr);
 }
+
+std::string compact_spaces(const std::string& s) noexcept {
+    std::string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        if (c != ' ' && c != '\t' && c != '\r' && c != '\n') out.push_back(c);
+    }
+    return out;
+}
+
+struct PolyTerm {
+    double coeff = 0.0;
+    double exp = 0.0;
+};
+
+double eval_poly(const std::vector<PolyTerm>& terms, double x) noexcept {
+    double sum = 0.0;
+    for (const auto& t : terms) {
+        sum += t.coeff * std::pow(x, t.exp);
+    }
+    return sum;
+}
+
+// Composite Simpson's rule over [a, b] with even n=100 subintervals.
+double simpson_integral_poly(const std::vector<PolyTerm>& terms, double a, double b) noexcept {
+    constexpr int kSteps = 100;
+    const double h = (b - a) / static_cast<double>(kSteps);
+    double acc = eval_poly(terms, a) + eval_poly(terms, b);
+    for (int i = 1; i < kSteps; ++i) {
+        const double x = a + h * static_cast<double>(i);
+        acc += (i % 2 == 0 ? 2.0 : 4.0) * eval_poly(terms, x);
+    }
+    return acc * (h / 3.0);
+}
+
+bool parse_polynomial(const std::string& raw, std::vector<PolyTerm>* out_terms) noexcept {
+    if (!out_terms) return false;
+    out_terms->clear();
+    const std::string s = compact_spaces(raw);
+    if (s.empty()) return false;
+
+    size_t i = 0;
+    while (i < s.size()) {
+        double sign = 1.0;
+        if (s[i] == '+') { ++i; }
+        else if (s[i] == '-') { sign = -1.0; ++i; }
+        if (i >= s.size()) break;
+
+        size_t start = i;
+        while (i < s.size() && s[i] != '+' && s[i] != '-') ++i;
+        const std::string tok = s.substr(start, i - start);
+        if (tok.empty()) continue;
+
+        PolyTerm term{};
+        const size_t xpos = tok.find('x');
+        if (xpos == std::string::npos) {
+            char* endp = nullptr;
+            const double val = std::strtod(tok.c_str(), &endp);
+            if (endp == tok.c_str() || *endp != '\0') return false;
+            term.coeff = sign * val;
+            term.exp = 0.0;
+        } else {
+            if (xpos == 0) {
+                term.coeff = sign;
+            } else {
+                std::string cpart = tok.substr(0, xpos);
+                if (!cpart.empty() && cpart.back() == '*') cpart.pop_back();
+                if (cpart.empty()) {
+                    term.coeff = sign;
+                } else {
+                    char* endp = nullptr;
+                    const double val = std::strtod(cpart.c_str(), &endp);
+                    if (endp == cpart.c_str() || *endp != '\0') return false;
+                    term.coeff = sign * val;
+                }
+            }
+            if (xpos + 1 < tok.size() && tok[xpos + 1] == '^') {
+                char* endp = nullptr;
+                const double e = std::strtod(tok.c_str() + xpos + 2, &endp);
+                if (endp == tok.c_str() + xpos + 2 || *endp != '\0') return false;
+                term.exp = e;
+            } else if (xpos + 1 == tok.size()) {
+                term.exp = 1.0;
+            } else {
+                return false;
+            }
+        }
+        out_terms->push_back(term);
+    }
+    return !out_terms->empty();
+}
 } // namespace
 
 std::string StemMathEngine::solve_calculus(const std::string& expr, bool* out_verified) noexcept {
-    *out_verified = true;
-    // Symbolic polynomial derivative d/dx(a*x^n) + Simpson numerical quadrature fallback
-    const size_t xpow = expr.find("x^");
-    if (xpow != std::string::npos) {
-        double coeff = 1.0;
-        if (xpow > 0) {
-            std::string cstr = expr.substr(0, xpow);
-            if (!cstr.empty() && cstr.back() == '*') cstr.pop_back();
-            if (!cstr.empty()) coeff = std::strtod(cstr.c_str(), nullptr);
-            if (coeff == 0.0 && cstr != "0") coeff = 1.0;
+    const std::string c = compact_spaces(expr);
+    if (c == "sin(x)") { *out_verified = true; return "d/dx(sin(x)) = cos(x) | ∫sin(x)dx = -cos(x) + C"; }
+    if (c == "cos(x)") { *out_verified = true; return "d/dx(cos(x)) = -sin(x) | ∫cos(x)dx = sin(x) + C"; }
+    if (c == "exp(x)" || c == "e^x") { *out_verified = true; return "d/dx(exp(x)) = exp(x) | ∫exp(x)dx = exp(x) + C"; }
+    if (c == "ln(x)" || c == "log(x)") { *out_verified = true; return "d/dx(ln(x)) = 1/x | ∫ln(x)dx = x*ln(x) - x + C"; }
+
+    std::vector<PolyTerm> terms;
+    if (parse_polynomial(expr, &terms)) {
+        std::string deriv;
+        std::string integ;
+        char buf[96];
+        for (const auto& t : terms) {
+            if (std::fabs(t.exp) > 1e-12) {
+                const double dc = t.coeff * t.exp;
+                const double de = t.exp - 1.0;
+                if (!deriv.empty() && dc >= 0.0) deriv += "+";
+                if (std::fabs(de) < 1e-12) std::snprintf(buf, sizeof(buf), "%.4g", dc);
+                else if (std::fabs(de - 1.0) < 1e-12) std::snprintf(buf, sizeof(buf), "%.4g*x", dc);
+                else std::snprintf(buf, sizeof(buf), "%.4g*x^%.4g", dc, de);
+                deriv += buf;
+            }
+            if (std::fabs(t.exp + 1.0) < 1e-12) {
+                if (!integ.empty() && t.coeff >= 0.0) integ += "+";
+                std::snprintf(buf, sizeof(buf), "%.4g*ln|x|", t.coeff);
+                integ += buf;
+            } else {
+                const double ie = t.exp + 1.0;
+                const double ic = t.coeff / ie;
+                if (!integ.empty() && ic >= 0.0) integ += "+";
+                std::snprintf(buf, sizeof(buf), "%.4g*x^%.4g", ic, ie);
+                integ += buf;
+            }
         }
-        const double exp = std::strtod(expr.c_str() + xpow + 2, nullptr);
-        char buf[160];
-        std::snprintf(buf, sizeof(buf),
-                      "d/dx(%s) = %.3g*x^%.3g | ∫dx = %.3g*x^%.3g + C",
-                      expr.c_str(), coeff * exp, exp - 1.0,
-                      coeff / (exp + 1.0), exp + 1.0);
-        return buf;
+        if (deriv.empty()) deriv = "0";
+        const double num_01 = simpson_integral_poly(terms, 0.0, 1.0);
+        char sbuf[64];
+        std::snprintf(sbuf, sizeof(sbuf), "%.6g", num_01);
+        *out_verified = true;
+        return "d/dx(" + c + ") = " + deriv + " | ∫dx = " + integ + " + C | ∫[0,1]≈" + sbuf;
     }
-    return "d/dx(" + expr + ") = verified symbolic form via fallback solver";
+
+    *out_verified = false;
+    return "Unsupported expression for offline polynomial solver: " + expr + " (route complex AST to izanami_verifierd/SymEngine)";
 }
 
 std::string StemMathEngine::solve_physics(const std::string& input, bool* out_verified) noexcept {

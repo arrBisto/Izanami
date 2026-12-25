@@ -137,6 +137,8 @@ struct IzanamiRuntime {
                 std::string slot3 = scratchpad.build_slot3_swap_frame();
                 if (task.agent_ui_mode) slot3 += "\n" + reflex.format_compact_node_list();
 
+                arenas.history.append(task.prompt, 1);
+
                 std::string out_resp;
                 int32_t rc = IZANAMI_OK;
                 if (brain_remote.has_active_profile()) {
@@ -146,6 +148,9 @@ struct IzanamiRuntime {
                                               task.prompt.c_str(), task.agent_ui_mode, &out_resp);
                 }
 
+                if (!out_resp.empty()) {
+                    arenas.history.append(out_resp, 2);
+                }
                 hippocampus.observe_task_settled(pkg + ":" + task.prompt.substr(0, 32), out_resp, rc == IZANAMI_OK);
                 scratchpad.on_task_settled();
             }

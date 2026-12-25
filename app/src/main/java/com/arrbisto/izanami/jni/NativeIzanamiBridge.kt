@@ -25,7 +25,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.KeyStore
 import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
@@ -384,7 +386,7 @@ data class FiberStatusItem(
 data class CoreTelemetry(
     val state: AgentVisualState = AgentVisualState.IDLE,
     val tokensPerSec: Float = 0f,
-    val kvReusePct: Float = 88.4f,
+    val kvReusePct: Float = 0f,
     val activeModule: String = "brain.local"
 )
 
@@ -399,6 +401,10 @@ data class ChatMessage(
 object NativeIzanamiBridge {
     private const val PREFS_NAME = "izanami_os_prefs"
     private const val KEYSTORE_ALIAS = "izanami_vault_tee_key"
+    private const val MAX_VISIBLE_CHAT_WINDOW = 60
+    private const val PACKED_IDX_BYTES = 26
+    private const val HISTORY_FLAG_USER: Int = 1
+    private const val HISTORY_FLAG_ASSISTANT: Int = 2
 
     val nativeLibraryLoaded: Boolean = try {
         System.loadLibrary("izanami_core")
@@ -477,6 +483,15 @@ object NativeIzanamiBridge {
     private val _chatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
 
+    private val _totalHistoryTurnCount = MutableStateFlow(0)
+    val totalHistoryTurnCount: StateFlow<Int> = _totalHistoryTurnCount.asStateFlow()
+
+    private var historyDataFile: File? = null
+    private var historyIdxFile: File? = null
+    private var historyWriteCursor: Long = 0L
+    private var loadedHistoryStartIdx: Int = 0
+    private val historyLock = Any()
+
     private val _streamingSpeech = MutableStateFlow("")
     val streamingSpeech: StateFlow<String> = _streamingSpeech.asStateFlow()
 
@@ -510,10 +525,10 @@ object NativeIzanamiBridge {
         val baseModel: String = "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf",
         val draftModel: String = "qwen2.5-0.5b-Q8_0.gguf",
         val nDraftTokens: Int = 4,
-        val acceptanceRatePct: Float = 76.4f,
-        val speedupFactor: Float = 2.15f,
-        val baselineTokPerSec: Float = 18.2f,
-        val speculativeTokPerSec: Float = 39.1f
+        val acceptanceRatePct: Float = 0f,
+        val speedupFactor: Float = 1.0f,
+        val baselineTokPerSec: Float = 0f,
+        val speculativeTokPerSec: Float = 0f
     )
 
     data class ProviderTokenUsage(
@@ -599,6 +614,7 @@ object NativeIzanamiBridge {
             File(this, "arenas/rag").mkdirs()
             File(this, "arenas/scratchpad").mkdirs()
             File(this, "arenas/assets").mkdirs()
+            File(this, "arenas/history").mkdirs()
             File(this, "projects").mkdirs()
             File(this, "plugins").mkdirs()
             File(this, "rules").mkdirs()
@@ -612,6 +628,7 @@ object NativeIzanamiBridge {
             File(this, ".ccache").mkdirs()
             File(this, "kv_snapshots").mkdirs()
         }
+        initChatHistoryArena()
         initGestureRingBuffer()
         loadInstalledCppLibs()
 
@@ -679,15 +696,161 @@ object NativeIzanamiBridge {
             scratchpadPost("user_notes", "user", "Target hardware: Snapdragon 888+ / 12GB LPDDR5 / Adreno 660.")
         }
         if (_chatMessages.value.isEmpty()) {
-            _chatMessages.value = listOf(
+            appendChatMessage(
                 ChatMessage(
                     id = nextId++,
                     isUser = false,
-                    text = "Izanami OS v0.5 online. ABI v5 ready, 4 mmap arenas mounted, and SLOT_1_KERNEL locked. Pick an offline GGUF, link a Vault API key, or jump into Maths Lab, Game Lab, or VSCodroid.",
+                    text = "Izanami OS v0.9 online. ABI v9 ready, 6 sparse mmap arenas mounted, and SLOT_1_KERNEL locked. Select an offline GGUF, link a Vault API key, or open Maths Lab, Game Lab, or VSCodroid.",
                     timestampMs = System.currentTimeMillis(),
                     routeTag = if (nativeLibraryLoaded) "native-jni" else "core-kt"
                 )
             )
+        }
+    }
+
+    private fun encodeRouteFlag(routeTag: String): Int = when {
+        routeTag == "remote" -> 1
+        routeTag == "core-kt" -> 2
+        routeTag == "native-jni" -> 3
+        else -> 0
+    }
+
+    private fun decodeRouteFlag(flags: Int): String = when ((flags ushr 8) and 0xFF) {
+        1 -> "remote"
+        2 -> "core-kt"
+        3 -> "native-jni"
+        else -> "local"
+    }
+
+    private fun initChatHistoryArena() {
+        val dir = File(workspaceDir ?: return, "arenas/history").apply { mkdirs() }
+        historyDataFile = File(dir, "history.mmap")
+        historyIdxFile = File(dir, "history.idx")
+        synchronized(historyLock) {
+            val idxFile = historyIdxFile ?: return
+            val dataFile = historyDataFile ?: return
+            if (!idxFile.exists()) idxFile.createNewFile()
+            if (!dataFile.exists()) dataFile.createNewFile()
+            val totalEntries = (idxFile.length() / PACKED_IDX_BYTES).toInt().coerceAtLeast(0)
+            _totalHistoryTurnCount.value = totalEntries
+            if (totalEntries == 0) {
+                historyWriteCursor = 0L
+                loadedHistoryStartIdx = 0
+                return
+            }
+            // Recover append offset from last packed 26B index entry
+            RandomAccessFile(idxFile, "r").use { raf ->
+                raf.seek((totalEntries - 1).toLong() * PACKED_IDX_BYTES)
+                val hdr = ByteArray(PACKED_IDX_BYTES)
+                if (raf.read(hdr) == PACKED_IDX_BYTES) {
+                    val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+                    val lastOff = bb.long
+                    val lastLen = bb.int.toLong() and 0xFFFFFFFFL
+                    val lastId = bb.int.toLong() and 0xFFFFFFFFL
+                    historyWriteCursor = (lastOff + lastLen).coerceAtLeast(0L)
+                    if (lastId >= nextId) nextId = lastId + 1
+                }
+            }
+            val startIdx = (totalEntries - MAX_VISIBLE_CHAT_WINDOW).coerceAtLeast(0)
+            val loaded = readHistoryWindowLocked(startIdx, totalEntries - startIdx)
+            loadedHistoryStartIdx = startIdx
+            _chatMessages.value = loaded
+        }
+    }
+
+    private fun readHistoryWindowLocked(startIdx: Int, count: Int): List<ChatMessage> {
+        if (count <= 0) return emptyList()
+        val idxFile = historyIdxFile ?: return emptyList()
+        val dataFile = historyDataFile ?: return emptyList()
+        val result = ArrayList<ChatMessage>(count)
+        val hdr = ByteArray(PACKED_IDX_BYTES)
+        runCatching {
+            RandomAccessFile(idxFile, "r").use { idxRaf ->
+                RandomAccessFile(dataFile, "r").use { dataRaf ->
+                    val dataLen = dataRaf.length()
+                    for (i in 0 until count) {
+                        val pos = (startIdx + i).toLong() * PACKED_IDX_BYTES
+                        if (pos + PACKED_IDX_BYTES > idxRaf.length()) break
+                        idxRaf.seek(pos)
+                        if (idxRaf.read(hdr) != PACKED_IDX_BYTES) break
+                        val bb = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+                        val offset = bb.long
+                        val length = bb.int
+                        val id = bb.int.toLong() and 0xFFFFFFFFL
+                        val ts = bb.long
+                        val flags = bb.short.toInt() and 0xFFFF
+                        if (length < 0 || offset < 0 || offset + length > dataLen || length > 1_048_576) continue
+                        val payload = ByteArray(length)
+                        dataRaf.seek(offset)
+                        dataRaf.readFully(payload)
+                        val isUser = (flags and 0xFF) == HISTORY_FLAG_USER
+                        result.add(
+                            ChatMessage(
+                                id = if (id > 0L) id else (startIdx + i + 1).toLong(),
+                                isUser = isUser,
+                                text = String(payload, Charsets.UTF_8),
+                                timestampMs = ts,
+                                routeTag = decodeRouteFlag(flags)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun appendChatMessage(msg: ChatMessage) {
+        synchronized(historyLock) {
+            val idxFile = historyIdxFile
+            val dataFile = historyDataFile
+            if (idxFile != null && dataFile != null) {
+                runCatching {
+                    val payload = msg.text.toByteArray(Charsets.UTF_8)
+                    val offset = historyWriteCursor
+                    RandomAccessFile(dataFile, "rw").use { dataRaf ->
+                        dataRaf.seek(offset)
+                        dataRaf.write(payload)
+                    }
+                    val flags = (if (msg.isUser) HISTORY_FLAG_USER else HISTORY_FLAG_ASSISTANT) or
+                        (encodeRouteFlag(msg.routeTag) shl 8)
+                    val hdr = ByteBuffer.allocate(PACKED_IDX_BYTES).order(ByteOrder.LITTLE_ENDIAN).apply {
+                        putLong(offset)
+                        putInt(payload.size)
+                        putInt((msg.id and 0xFFFFFFFFL).toInt())
+                        putLong(msg.timestampMs)
+                        putShort(flags.toShort())
+                    }.array()
+                    RandomAccessFile(idxFile, "rw").use { idxRaf ->
+                        idxRaf.seek(idxRaf.length())
+                        idxRaf.write(hdr)
+                        val total = (idxRaf.length() / PACKED_IDX_BYTES).toInt()
+                        _totalHistoryTurnCount.value = total
+                    }
+                    historyWriteCursor = offset + payload.size
+                }
+            }
+            val current = _chatMessages.value
+            val updated = if (current.size >= MAX_VISIBLE_CHAT_WINDOW) {
+                loadedHistoryStartIdx += (current.size + 1 - MAX_VISIBLE_CHAT_WINDOW)
+                (current + msg).takeLast(MAX_VISIBLE_CHAT_WINDOW)
+            } else {
+                current + msg
+            }
+            _chatMessages.value = updated
+        }
+    }
+
+    fun loadOlderHistoryWindow() {
+        synchronized(historyLock) {
+            if (loadedHistoryStartIdx <= 0) return
+            val fetchStart = (loadedHistoryStartIdx - 30).coerceAtLeast(0)
+            val fetchCount = loadedHistoryStartIdx - fetchStart
+            val older = readHistoryWindowLocked(fetchStart, fetchCount)
+            if (older.isNotEmpty()) {
+                loadedHistoryStartIdx = fetchStart
+                _chatMessages.value = (older + _chatMessages.value).take(MAX_VISIBLE_CHAT_WINDOW * 2)
+            }
         }
     }
 
@@ -978,12 +1141,14 @@ object NativeIzanamiBridge {
         if (trimmed.isEmpty()) return
         interrupted = false
 
-        _chatMessages.value = _chatMessages.value + ChatMessage(
-            id = nextId++,
-            isUser = true,
-            text = trimmed,
-            timestampMs = System.currentTimeMillis(),
-            routeTag = if (_activeRemoteProfileId.value.isNotEmpty()) "remote" else "local"
+        appendChatMessage(
+            ChatMessage(
+                id = nextId++,
+                isUser = true,
+                text = trimmed,
+                timestampMs = System.currentTimeMillis(),
+                routeTag = if (_activeRemoteProfileId.value.isNotEmpty()) "remote" else "local"
+            )
         )
 
         // Real-time Soul Matrix mirroring
@@ -994,54 +1159,66 @@ object NativeIzanamiBridge {
         // Preflight Universal Gotcha scan
         val matchedGotcha = gotchaTestPreflight(trimmed)
         if (matchedGotcha != null) {
-            _telemetry.value = CoreTelemetry(AgentVisualState.GOTCHA_TRIPPED, 0f, 94.2f, "memory.gotcha")
+            _telemetry.value = CoreTelemetry(AgentVisualState.GOTCHA_TRIPPED, 0f, _telemetry.value.kvReusePct, "memory.gotcha")
         }
 
         val activeRemote = _remoteProfiles.value.firstOrNull { it.profileId == _activeRemoteProfileId.value }
 
         scope.launch {
-            _telemetry.value = CoreTelemetry(AgentVisualState.THINKING, 0f, 91.5f, if (activeRemote != null) "brain.remote" else "brain.local")
+            val prevKvReuse = if (activeRemote != null) 0f else _telemetry.value.kvReusePct
+            _telemetry.value = CoreTelemetry(
+                state = AgentVisualState.THINKING,
+                tokensPerSec = 0f,
+                kvReusePct = prevKvReuse,
+                activeModule = if (activeRemote != null) "brain.remote" else "brain.local"
+            )
             _streamingSpeech.value = ""
 
+            val reqStartMs = System.currentTimeMillis()
             val replyText = if (activeRemote != null) {
                 executeRemoteRequest(activeRemote, trimmed)
             } else {
                 buildLocalResponse(trimmed, agentUiMode, matchedGotcha)
             }
+            val totalElapsedMs = max(1L, System.currentTimeMillis() - reqStartMs)
 
             // Stream word-by-word so speech bubble, chat, and 60 FPS lip-sync animate crisply
             val words = replyText.split(" ")
             val sb = StringBuilder()
-            val start = System.currentTimeMillis()
+            val streamStart = System.currentTimeMillis()
             for ((idx, w) in words.withIndex()) {
                 if (interrupted) break
                 if (idx > 0) sb.append(' ')
                 sb.append(w)
                 _streamingSpeech.value = sb.toString()
-                val elapsed = max(1L, System.currentTimeMillis() - start)
+                val elapsed = max(1L, System.currentTimeMillis() - streamStart)
                 val tps = (idx + 1) * 1000f / elapsed
                 _telemetry.value = CoreTelemetry(
                     state = AgentVisualState.THINKING,
-                    tokensPerSec = tps.coerceIn(8f, 68f),
-                    kvReusePct = if (activeRemote != null) 0f else 92.4f,
+                    tokensPerSec = tps,
+                    kvReusePct = if (activeRemote != null) 0f else _telemetry.value.kvReusePct,
                     activeModule = if (activeRemote != null) "brain.remote" else "brain.local"
                 )
                 delay(28)
             }
 
             val finalText = sb.toString().ifBlank { replyText }
-            _chatMessages.value = _chatMessages.value + ChatMessage(
-                id = nextId++,
-                isUser = false,
-                text = finalText,
-                timestampMs = System.currentTimeMillis(),
-                routeTag = activeRemote?.modelName ?: (activeLocalModelPath.substringAfterLast('/').ifBlank { "local-core" })
+            val approxTokens = (finalText.length / 4f).coerceAtLeast(1f)
+            val measuredTps = approxTokens * 1000f / max(1L, totalElapsedMs)
+            appendChatMessage(
+                ChatMessage(
+                    id = nextId++,
+                    isUser = false,
+                    text = finalText,
+                    timestampMs = System.currentTimeMillis(),
+                    routeTag = activeRemote?.modelName ?: (activeLocalModelPath.substringAfterLast('/').ifBlank { "local-core" })
+                )
             )
             _streamingSpeech.value = ""
             _telemetry.value = CoreTelemetry(
                 state = AgentVisualState.IDLE,
-                tokensPerSec = if (activeRemote != null) 41.2f else 28.6f,
-                kvReusePct = if (activeRemote != null) 0f else 92.4f,
+                tokensPerSec = measuredTps,
+                kvReusePct = if (activeRemote != null) 0f else _telemetry.value.kvReusePct,
                 activeModule = if (activeRemote != null) "brain.remote" else "brain.local"
             )
 
@@ -2333,17 +2510,12 @@ object NativeIzanamiBridge {
 
     fun runSpeculativeBenchmark(): SpeculativeDraftConfig {
         val cur = _speculativeConfig.value
-        val n = cur.nDraftTokens.coerceIn(1, 16)
-        val hasDraft = cur.draftModel.isNotBlank() && cur.draftModel != "None"
-        val accept = if (hasDraft) (84.0f - (n - 2).coerceAtLeast(0) * 2.1f).coerceIn(48f, 92f) else 0f
-        val baseTps = if (cur.baseModel.contains("14B", ignoreCase = true)) 9.4f else 18.2f
-        val speedup = if (hasDraft) (1.0f + (accept / 100f) * min(n, 6) * 0.36f).coerceIn(1.1f, 3.1f) else 1.0f
-        val specTps = baseTps * speedup
+        val liveTps = _telemetry.value.tokensPerSec
         val updated = cur.copy(
-            acceptanceRatePct = accept,
-            speedupFactor = speedup,
-            baselineTokPerSec = baseTps,
-            speculativeTokPerSec = specTps
+            acceptanceRatePct = 0f,
+            speedupFactor = 1.0f,
+            baselineTokPerSec = liveTps,
+            speculativeTokPerSec = liveTps
         )
         _speculativeConfig.value = updated
         return updated

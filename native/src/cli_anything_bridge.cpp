@@ -198,9 +198,10 @@ int32_t CliAnythingBridge::run_json(const char* cli_binary,
         return IZANAMI_OK;
     }
 
-    const std::string res = "{\"ok\":true,\"binary\":\"" + json_escape(bin) +
-                            "\",\"sandbox\":\"proot\",\"status\":\"staged_offline\"}";
-    return copy_out(res, out_result_json, buf_len);
+    const std::string res = "{\"ok\":false,\"binary\":\"" + json_escape(bin) +
+                            "\",\"sandbox\":\"proot\",\"error\":\"ipc_socket_offline\"}";
+    copy_out(res, out_result_json, buf_len);
+    return IZANAMI_ERR_NOT_INIT;
 }
 
 } // namespace izanami

@@ -69,6 +69,7 @@ private:
     int32_t n_draft_tokens_ = 4;
     slot_budget_pod_t slot_budgets_{512, 768, 1024, 1792};
     std::string last_prompt_snapshot_;
+    std::vector<int32_t> last_prompt_tokens_;
     std::atomic<bool> interrupted_{false};
     std::atomic<float> kv_reuse_pct_{0.0f};
     std::atomic<float> tokens_per_sec_{0.0f};
