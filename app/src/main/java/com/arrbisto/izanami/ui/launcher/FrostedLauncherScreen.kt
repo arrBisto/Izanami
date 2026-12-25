@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -89,12 +90,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arrbisto.izanami.jni.AgentVisualState
 import com.arrbisto.izanami.jni.AvatarDisplayMode
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
+import com.arrbisto.izanami.service.ProotBootstrapManager
+import com.arrbisto.izanami.ui.theme.DistroVectorIcon
 import com.arrbisto.izanami.ui.theme.IzanamiAvatarCanvas
 import com.arrbisto.izanami.ui.theme.JetBrainsMonoFamily
 import com.arrbisto.izanami.ui.theme.SpaceGroteskFamily
+import com.arrbisto.izanami.ui.theme.resolveDistroVisual
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+import androidx.compose.runtime.remember
 
 private data class CyberTileSpec(
     val id: String,
@@ -102,7 +108,9 @@ private data class CyberTileSpec(
     val tag: String,
     val icon: ImageVector,
     val tint: Color,
-    val route: String
+    val route: String,
+    val isFrostedRadial: Boolean = false,
+    val customIcon: (@Composable (Modifier, Color) -> Unit)? = null
 )
 
 @Composable
@@ -111,12 +119,24 @@ fun FrostedLauncherScreen(
     onStartOverlay: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val telemetry by NativeIzanamiBridge.telemetry.collectAsStateWithLifecycle()
     val tokenStats by NativeIzanamiBridge.tokenStats.collectAsStateWithLifecycle()
     val avatarMode by NativeIzanamiBridge.avatarMode.collectAsStateWithLifecycle()
     val morph by NativeIzanamiBridge.avatarMorph.collectAsStateWithLifecycle()
     val speech by NativeIzanamiBridge.streamingSpeech.collectAsStateWithLifecycle()
     val dynamicTiles by NativeIzanamiBridge.dynamicTiles.collectAsStateWithLifecycle()
+    val installState by ProotBootstrapManager.installState.collectAsStateWithLifecycle()
+    val preferredDistro = NativeIzanamiBridge.getSelectedDistro()
+    val installedDistroId = remember(
+        installState.installed,
+        installState.distroId,
+        installState.phase,
+        preferredDistro
+    ) {
+        ProotBootstrapManager.getActiveInstalledDistroId(context, preferredDistro)
+    }
+    val distroVisual = remember(installedDistroId) { resolveDistroVisual(installedDistroId) }
     val anchors = NativeIzanamiBridge.avatarGetAnchors(avatarMode)
 
     val isTalking = speech.isNotBlank() ||
@@ -142,7 +162,22 @@ fun FrostedLauncherScreen(
 
         CyberTileSpec("re_lab", "RE LAB", "[REA]", Icons.Filled.Science, Color(0xFFB24BFF), "re_lab"),
         CyberTileSpec("bot_lab", "BOT STUDIO", "[CONFIG]", Icons.Filled.SmartToy, Color(0xFFFFC400), "bot_lab"),
-        CyberTileSpec("terminal", "SANDBOX", "[PROOT]", Icons.Filled.Terminal, Color(0xFFFF2E93), "terminal"),
+        CyberTileSpec(
+            id = "terminal",
+            title = "TERMINAL",
+            tag = distroVisual.badge,
+            icon = Icons.Filled.Terminal,
+            tint = distroVisual.accent,
+            route = "terminal",
+            isFrostedRadial = true,
+            customIcon = { iconModifier, iconTint ->
+                DistroVectorIcon(
+                    distroId = if (distroVisual.isInstalled) distroVisual.id else null,
+                    tint = iconTint,
+                    modifier = iconModifier
+                )
+            }
+        ),
 
         CyberTileSpec("maths_assembly", "ASM LAB", "[0x7F]", Icons.Filled.DeveloperBoard, Color(0xFF3A8BFF), "maths_assembly"),
         CyberTileSpec("blackbox", "BLACK BOX", "[GUARD]", Icons.Filled.HealthAndSafety, Color(0xFF00E676), "blackbox"),
@@ -365,14 +400,24 @@ private fun NeonCyberTile(
             }
             .clip(shape)
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        spec.tint.copy(alpha = 0.28f),
-                        Color(0xFF070A11).copy(alpha = 0.94f),
-                        Color(0xFF05070B).copy(alpha = 0.96f),
-                        spec.tint.copy(alpha = 0.19f)
+                if (spec.isFrostedRadial) {
+                    Brush.radialGradient(
+                        colors = listOf(
+                            spec.tint.copy(alpha = 0.12f),
+                            Color(0xFF06090F).copy(alpha = 0.94f),
+                            Color(0xFF030508).copy(alpha = 0.98f)
+                        )
                     )
-                )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            spec.tint.copy(alpha = 0.28f),
+                            Color(0xFF070A11).copy(alpha = 0.94f),
+                            Color(0xFF05070B).copy(alpha = 0.96f),
+                            spec.tint.copy(alpha = 0.19f)
+                        )
+                    )
+                }
             )
             .clickable(onClick = onClick)
             .testTag("tile_${spec.id}")
@@ -380,7 +425,10 @@ private fun NeonCyberTile(
         Surface(
             shape = shape,
             color = Color.Transparent,
-            border = BorderStroke(1.6.dp, lerp(spec.tint, Color.White, 0.18f).copy(alpha = 0.96f)),
+            border = BorderStroke(
+                width = if (spec.isFrostedRadial) 1.dp else 1.6.dp,
+                color = lerp(spec.tint, Color.White, 0.22f).copy(alpha = if (spec.isFrostedRadial) 0.78f else 0.96f)
+            ),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(
@@ -423,28 +471,34 @@ private fun NeonCyberTile(
                         .padding(end = 3.dp, top = 1.dp)
                 )
 
-                // Large centered HD glowing neon icon filling the card
-                Icon(
-                    imageVector = spec.icon,
-                    contentDescription = spec.title,
-                    tint = lerp(spec.tint, Color.White, 0.38f),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(top = 2.dp, bottom = 14.dp)
-                        .drawBehind {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        spec.tint.copy(alpha = 0.58f),
-                                        spec.tint.copy(alpha = 0.16f),
-                                        Color.Transparent
-                                    )
-                                ),
-                                radius = size.minDimension * 0.72f
-                            )
-                        }
-                        .size(iconSize)
-                )
+                // Large centered HD glowing icon (supports custom distro vector silhouettes)
+                val iconTint = lerp(spec.tint, Color.White, 0.34f)
+                val iconModifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 2.dp, bottom = 14.dp)
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    spec.tint.copy(alpha = 0.58f),
+                                    spec.tint.copy(alpha = 0.16f),
+                                    Color.Transparent
+                                )
+                            ),
+                            radius = size.minDimension * 0.72f
+                        )
+                    }
+                    .size(iconSize)
+                if (spec.customIcon != null) {
+                    spec.customIcon.invoke(iconModifier, iconTint)
+                } else {
+                    Icon(
+                        imageVector = spec.icon,
+                        contentDescription = spec.title,
+                        tint = iconTint,
+                        modifier = iconModifier
+                    )
+                }
 
                 // Bold crisp title sized generously to fill the bottom of the tile
                 Text(

@@ -167,6 +167,30 @@ object ProotBootstrapManager {
         return marker.isFile
     }
 
+    /**
+     * Returns the preferred distro ID if it is installed on disk; otherwise returns
+     * the first installed distro ID from [supportedDistros], or null when none are installed yet.
+     */
+    fun getActiveInstalledDistroId(context: Context, preferredDistroId: String = ""): String? {
+        if (preferredDistroId.isNotBlank() &&
+            isSafeDistroId(preferredDistroId) &&
+            isDistroInstalled(context, preferredDistroId)
+        ) {
+            return preferredDistroId
+        }
+        return supportedDistros.firstOrNull { isDistroInstalled(context, it.id) }?.id
+    }
+
+    fun resolveProotBinary(context: Context): String? {
+        val candidates = listOf(
+            File(context.applicationInfo.nativeLibraryDir, "libproot.so"),
+            File(context.filesDir, "bin/proot"),
+            File("/system/bin/proot"),
+            File("/system/xbin/proot")
+        )
+        return candidates.firstOrNull { it.isFile && it.canExecute() }?.absolutePath
+    }
+
     fun bootstrapScriptCommand(distroId: String, workspacePath: String): String {
         val safeId = if (isSafeDistroId(distroId)) distroId else "alpine"
         return "proot -0 -r sandboxes/${safeId}_re " +
