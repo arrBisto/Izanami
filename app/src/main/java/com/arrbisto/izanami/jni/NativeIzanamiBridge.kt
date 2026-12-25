@@ -419,6 +419,20 @@ object NativeIzanamiBridge {
     private var modelsFolder: String = "/storage/emulated/0/Download/Ai offline models"
     private var activeLocalModelPath: String = ""
     private var activeLocalMmprojPath: String = ""
+    private val _modelsFolderState = MutableStateFlow(modelsFolder)
+    val modelsFolderState: StateFlow<String> = _modelsFolderState.asStateFlow()
+    private val _scannedModels = MutableStateFlow<List<ScannedModelItem>>(emptyList())
+    val scannedModels: StateFlow<List<ScannedModelItem>> = _scannedModels.asStateFlow()
+    private val _activeLocalModelState = MutableStateFlow("")
+    val activeLocalModelState: StateFlow<String> = _activeLocalModelState.asStateFlow()
+    private val _activeLocalMmprojState = MutableStateFlow("")
+    val activeLocalMmprojState: StateFlow<String> = _activeLocalMmprojState.asStateFlow()
+    private val _defaultHomeModelPath = MutableStateFlow("")
+    val defaultHomeModelPath: StateFlow<String> = _defaultHomeModelPath.asStateFlow()
+    private val _defaultHomeMmprojPath = MutableStateFlow("")
+    val defaultHomeMmprojPath: StateFlow<String> = _defaultHomeMmprojPath.asStateFlow()
+    private val _specializedTaskStatus = MutableStateFlow("")
+    val specializedTaskStatus: StateFlow<String> = _specializedTaskStatus.asStateFlow()
     private var initialized = false
     private var interrupted = false
 
@@ -602,11 +616,23 @@ object NativeIzanamiBridge {
         loadInstalledCppLibs()
 
         modelsFolder = prefs?.getString("models_folder", modelsFolder) ?: modelsFolder
+        _modelsFolderState.value = modelsFolder
         loadPersistedState()
         checkBootSelfHeal()
         installCrashTrap()
         seedDefaultKnowledgeIfEmpty()
         startIdleAvatarLoop()
+
+        // Auto-scan & auto-connect default brain on boot if saved/default folder exists.
+        val bootFolder = modelsFolder
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val dir = File(bootFolder)
+                if (dir.exists() && dir.isDirectory) {
+                    scanAndAutoConnectDefault(bootFolder, persistFolder = false)
+                }
+            }
+        }
     }
 
     private fun seedDefaultKnowledgeIfEmpty() {
@@ -927,6 +953,7 @@ object NativeIzanamiBridge {
 
     fun setModelsFolder(path: String) {
         modelsFolder = path.trim().ifBlank { "/storage/emulated/0/Download/Ai offline models" }
+        _modelsFolderState.value = modelsFolder
         prefs?.edit()?.putString("models_folder", modelsFolder)?.apply()
     }
 
@@ -1174,53 +1201,246 @@ object NativeIzanamiBridge {
         _telemetry.value = _telemetry.value.copy(state = AgentVisualState.IDLE)
     }
 
+    private fun extractModelParamSize(lowerName: String): String {
+        val cleaned = lowerName
+            .removePrefix("mmproj-")
+            .removePrefix("mmproj_")
+            .substringBeforeLast('.')
+        val tokens = listOf(
+            "e4b", "e2b",
+            "0.5b", "0.6b", "1.5b", "1.7b", "2.5b", "3.8b",
+            "72b", "70b", "32b", "27b", "24b", "14b", "12b",
+            "9b", "8b", "7b", "4b", "3b", "2b", "1b"
+        )
+        for (tok in tokens) {
+            var pos = cleaned.indexOf(tok)
+            while (pos >= 0) {
+                val leftOk = pos == 0 || !cleaned[pos - 1].isLetterOrDigit()
+                val rightIdx = pos + tok.length
+                val rightOk = rightIdx == cleaned.length || !cleaned[rightIdx].isLetterOrDigit()
+                if (leftOk && rightOk) return tok
+                pos = cleaned.indexOf(tok, pos + 1)
+            }
+        }
+        return ""
+    }
+
+    private fun stripQuantSuffix(rawStem: String): String {
+        val suffixes = listOf(
+            "-q4_k_m", "-q4_k_s", "-q4_k", "-q4_0", "-q4_1", "-q5_k_m", "-q5_k_s",
+            "-q6_k", "-q8_0", "-bf16", "-fp16", "-f16", "-fp32", "-f32",
+            "_q4_k_m", "_q4_k_s", "_q4_0", "_q4_1", "_q8_0", "_bf16", "_fp16", "_f16"
+        )
+        for (suf in suffixes) {
+            if (rawStem.length > suf.length && rawStem.endsWith(suf)) {
+                return rawStem.removeSuffix(suf)
+            }
+        }
+        return rawStem
+    }
+
+    private fun extractModelFamilyKey(lowerName: String): String {
+        val cleaned = lowerName
+            .removePrefix("mmproj-")
+            .removePrefix("mmproj_")
+            .substringBeforeLast('.')
+            .replace('_', '-')
+        return when {
+            cleaned.startsWith("gemma-4") -> "gemma-4"
+            cleaned.startsWith("qwen3.5") -> "qwen3.5"
+            cleaned.startsWith("qwen2.5-coder") -> "qwen2.5-coder"
+            cleaned.startsWith("qwen2.5") -> "qwen2.5"
+            else -> {
+                val sz = extractModelParamSize(lowerName)
+                if (sz.isNotEmpty()) {
+                    val idx = cleaned.indexOf(sz)
+                    if (idx > 0) cleaned.substring(0, idx).trimEnd('-', '.') else stripQuantSuffix(cleaned)
+                } else {
+                    stripQuantSuffix(cleaned)
+                }
+            }
+        }
+    }
+
+    private data class MmprojCandidate(
+        val family: String,
+        val paramSize: String,
+        val stem: String,
+        val fullPath: String
+    )
+
     fun scanModelFolder(folderPath: String): List<ScannedModelItem> {
         setModelsFolder(folderPath)
-        val dir = File(folderPath)
-        if (!dir.exists() || !dir.isDirectory) return emptyList()
-        val files = dir.listFiles()?.filter { it.isFile } ?: return emptyList()
-        val mmprojs = mutableMapOf<String, String>()
+        val dir = File(modelsFolder)
+        if (!dir.exists() || !dir.isDirectory) {
+            _scannedModels.value = emptyList()
+            return emptyList()
+        }
+        val files = dir.listFiles()?.filter { it.isFile } ?: run {
+            _scannedModels.value = emptyList()
+            return emptyList()
+        }
+        val mmprojs = mutableListOf<MmprojCandidate>()
         val candidates = mutableListOf<File>()
         for (f in files) {
             val ext = f.extension.lowercase()
             if (ext !in setOf("gguf", "onnx", "bin")) continue
             val low = f.name.lowercase()
             if (low.startsWith("mmproj") && ext == "gguf") {
-                val key = low.removePrefix("mmproj-").removePrefix("mmproj_").substringBeforeLast('.')
-                mmprojs[key] = f.absolutePath
+                val stem = stripQuantSuffix(low.removePrefix("mmproj-").removePrefix("mmproj_").substringBeforeLast('.'))
+                mmprojs.add(
+                    MmprojCandidate(
+                        family = extractModelFamilyKey(low),
+                        paramSize = extractModelParamSize(low),
+                        stem = stem,
+                        fullPath = f.absolutePath
+                    )
+                )
             } else {
                 candidates.add(f)
             }
         }
-        return candidates.sortedBy { it.name }.map { f ->
+        val items = candidates.sortedBy { it.name }.map { f ->
             val low = f.name.lowercase()
             val role = when {
-                low.contains("kokoro") || low.contains("tts") -> "tts"
-                low.contains("model_q4") || low.contains("vad") || low.contains("whisper") || low.contains("stt") -> "stt"
-                low.contains("minilm") || low.contains("embed") -> "embedder"
-                low.contains("coder") -> "coder"
-                low.contains("draft") || low.contains("0.5b") -> "draft"
-                low.contains("qwen3.5") || low.contains("vl") -> if (f.length() > 4L * 1024 * 1024 * 1024) "heavy_vlm" else "primary_vlm"
-                else -> "primary_vlm"
+                low.contains("stable-diffusion") || low.contains("anything-v5") || low.contains("sd-v1") -> "image_gen"
+                low.contains("kokoro") || low.contains("af_sarah") || low.contains("tts") -> "tts"
+                (low.contains("model_q4") && low.endsWith(".onnx")) || low.contains("silero") || low.contains("vad") || low.contains("whisper") || low.contains("stt") -> "stt_vad"
+                low.contains("all-minilm") || low.contains("minilm") || low.contains("bge") || low.contains("embed") -> "embedder"
+                low.contains("coder") || low.contains("codestral") -> "coder"
+                low.contains("qwen2.5-0.5b") || low.contains("draft") || low.contains("0.5b") || low.contains("0.6b") -> "draft"
+                low.contains("qwen3.5") || low.contains("gemma-4") || low.contains("vl") || low.contains("vision") -> {
+                    if (f.length() > 4L * 1024 * 1024 * 1024) "heavy_vlm" else "primary_vlm"
+                }
+                low.endsWith(".gguf") -> if (f.length() > 4L * 1024 * 1024 * 1024) "heavy_vlm" else "primary_vlm"
+                else -> "unknown"
             }
-            val matchedMmproj = mmprojs.entries.firstOrNull { low.contains(it.key.take(8)) }?.value.orEmpty()
+            val isAux = role in setOf("embedder", "tts", "stt_vad", "image_gen")
+            val matchedMmproj = if (!isAux) {
+                val baseFamily = extractModelFamilyKey(low)
+                val baseSize = extractModelParamSize(low)
+                val baseStem = stripQuantSuffix(low.removePrefix("mmproj-").removePrefix("mmproj_").substringBeforeLast('.'))
+                mmprojs.firstOrNull { mm ->
+                    (baseStem.isNotEmpty() && baseStem == mm.stem) ||
+                        (baseSize.isNotEmpty() && baseSize == mm.paramSize && baseFamily.isNotEmpty() && baseFamily == mm.family)
+                }?.fullPath.orEmpty()
+            } else {
+                ""
+            }
             ScannedModelItem(f.name, f.absolutePath, matchedMmproj, role, f.length())
         }
+        _scannedModels.value = items
+        return items
+    }
+
+    private fun pickDefaultBrain(items: List<ScannedModelItem>): ScannedModelItem? {
+        val primaryPool = items.filter {
+            it.name.endsWith(".gguf", ignoreCase = true) &&
+                it.role !in setOf("embedder", "tts", "stt_vad", "image_gen", "draft")
+        }
+        return primaryPool.firstOrNull { it.name.contains("Gemma-4-E4B-Uncensored", ignoreCase = true) }
+            ?: primaryPool.firstOrNull { it.name.contains("Qwen3.5-4B-Uncensored", ignoreCase = true) }
+            ?: primaryPool.firstOrNull()
+    }
+
+    fun scanAndAutoConnectDefault(
+        folderPath: String,
+        persistFolder: Boolean = true
+    ): List<ScannedModelItem> {
+        if (persistFolder) {
+            setModelsFolder(folderPath)
+        }
+        val items = scanModelFolder(folderPath)
+        val best = pickDefaultBrain(items)
+        if (best != null) {
+            setDefaultHomeModel(best.path, best.mmproj)
+            selectActiveModel(best.path, best.mmproj)
+            _specializedTaskStatus.value = ""
+            val mmLabel = if (best.mmproj.isNotBlank()) " + mmproj" else ""
+            scratchpadPost("math", "model_scanner", "Auto-connected default: ${best.name}$mmLabel")
+        }
+        return items
+    }
+
+    fun setDefaultHomeModel(ggufPath: String, mmprojPath: String) {
+        _defaultHomeModelPath.value = ggufPath
+        _defaultHomeMmprojPath.value = mmprojPath
+        prefs?.edit()
+            ?.putString("default_home_model_path", ggufPath)
+            ?.putString("default_home_mmproj_path", mmprojPath)
+            ?.apply()
+    }
+
+    fun getDefaultHomeModel(): String = _defaultHomeModelPath.value
+
+    fun swapToSpecializedModelForTask(taskKind: String): ScannedModelItem? {
+        val items = _scannedModels.value.ifEmpty { scanModelFolder(modelsFolder) }
+        val normalized = taskKind.lowercase()
+        val target = when {
+            normalized.contains("code") || normalized.contains("vscodroid") ->
+                items.firstOrNull { it.name.contains("Qwen2.5-Coder-7B", ignoreCase = true) }
+                    ?: items.firstOrNull { it.role == "coder" }
+            normalized.contains("reason") || normalized.contains("deep") ->
+                items.firstOrNull { it.name.contains("Qwen3.5-9B", ignoreCase = true) }
+                    ?: items.firstOrNull { it.role == "heavy_vlm" }
+            normalized.contains("image") || normalized.contains("sd") ->
+                items.firstOrNull { it.name.contains("anything-v5", ignoreCase = true) }
+                    ?: items.firstOrNull { it.name.contains("stable-diffusion-v1-5", ignoreCase = true) }
+                    ?: items.firstOrNull { it.role == "image_gen" }
+            else -> null
+        } ?: return null
+
+        if (_defaultHomeModelPath.value.isBlank() && activeLocalModelPath.isNotBlank()) {
+            setDefaultHomeModel(activeLocalModelPath, activeLocalMmprojPath)
+        }
+        // Strict sequential RAM isolation: unload current weights before loading specialized artifact.
+        unloadActiveModel(clearDefault = false)
+        selectActiveModel(target.path, target.mmproj)
+        _specializedTaskStatus.value = "Specialized ($taskKind): ${target.name}"
+        scratchpadPost("math", "exclusive_scheduler", "Swapped to ${target.name} for $taskKind (home saved)")
+        return target
+    }
+
+    fun onTaskSettled(): Boolean {
+        val homeModel = _defaultHomeModelPath.value
+        val homeMmproj = _defaultHomeMmprojPath.value
+        if (homeModel.isBlank()) {
+            _specializedTaskStatus.value = ""
+            return false
+        }
+        if (activeLocalModelPath == homeModel) {
+            _specializedTaskStatus.value = ""
+            return false
+        }
+        unloadActiveModel(clearDefault = false)
+        selectActiveModel(homeModel, homeMmproj)
+        _specializedTaskStatus.value = "Restored (Default): ${homeModel.substringAfterLast('/')}"
+        scratchpadPost("math", "exclusive_scheduler", "task/settled -> restored ${homeModel.substringAfterLast('/')}")
+        return true
     }
 
     fun selectActiveModel(ggufPath: String, mmprojPath: String, nCtx: Int = 4096) {
         blackboxCreateCheckpoint("model_hot_swap")
         activeLocalModelPath = ggufPath
         activeLocalMmprojPath = mmprojPath
+        _activeLocalModelState.value = ggufPath
+        _activeLocalMmprojState.value = mmprojPath
         _activeRemoteProfileId.value = ""
         prefs?.edit()?.putString("active_remote_profile", "")?.apply()
         _telemetry.value = CoreTelemetry(AgentVisualState.IDLE, 0f, 100f, "brain.local")
         _page0Markdown.value = "# IZANAMI PAGE 0\n- [MODEL] ${ggufPath.substringAfterLast('/')}\n- [CTX] $nCtx (Q8_0 KV)\n- [MMPROJ] ${mmprojPath.substringAfterLast('/').ifBlank { "none" }}\n"
     }
 
-    fun unloadActiveModel() {
+    fun unloadActiveModel(clearDefault: Boolean = false) {
         activeLocalModelPath = ""
         activeLocalMmprojPath = ""
+        _activeLocalModelState.value = ""
+        _activeLocalMmprojState.value = ""
+        if (clearDefault) {
+            _defaultHomeModelPath.value = ""
+            _defaultHomeMmprojPath.value = ""
+            _specializedTaskStatus.value = ""
+        }
         _telemetry.value = CoreTelemetry(AgentVisualState.IDLE, 0f, 0f, "idle")
     }
 
@@ -2202,33 +2422,43 @@ object NativeIzanamiBridge {
         seed: Long = -1L
     ): File? {
         val ws = workspaceDir ?: return null
+        val hadDefaultHome = _defaultHomeModelPath.value.isNotBlank() || activeLocalModelPath.isNotBlank()
+        if (_defaultHomeModelPath.value.isBlank() && activeLocalModelPath.isNotBlank()) {
+            setDefaultHomeModel(activeLocalModelPath, activeLocalMmprojPath)
+        }
         // Strict sequential RAM isolation: unload any active LLM before mapping SD weights
         if (activeLocalModelPath.isNotEmpty()) {
-            unloadActiveModel()
+            unloadActiveModel(clearDefault = false)
         }
-        val rendersDir = File(ws, "renders").apply { mkdirs() }
-        val outFile = File(rendersDir, "sd_${System.currentTimeMillis()}.png")
-        val resolvedSeed = if (seed >= 0) seed else (System.currentTimeMillis() and 0xFFFFFL)
-        val tint = when {
-            prompt.contains("red", ignoreCase = true) || prompt.contains("crimson", ignoreCase = true) -> 0xFFFF1744.toInt()
-            prompt.contains("blue", ignoreCase = true) || prompt.contains("cyan", ignoreCase = true) -> 0xFF00E5FF.toInt()
-            prompt.contains("purple", ignoreCase = true) || prompt.contains("violet", ignoreCase = true) -> 0xFFAA00FF.toInt()
-            prompt.contains("gold", ignoreCase = true) || prompt.contains("amber", ignoreCase = true) -> 0xFFFFD600.toInt()
-            else -> 0xFF00E676.toInt()
+        return try {
+            val rendersDir = File(ws, "renders").apply { mkdirs() }
+            val outFile = File(rendersDir, "sd_${System.currentTimeMillis()}.png")
+            val resolvedSeed = if (seed >= 0) seed else (System.currentTimeMillis() and 0xFFFFFL)
+            val tint = when {
+                prompt.contains("red", ignoreCase = true) || prompt.contains("crimson", ignoreCase = true) -> 0xFFFF1744.toInt()
+                prompt.contains("blue", ignoreCase = true) || prompt.contains("cyan", ignoreCase = true) -> 0xFF00E5FF.toInt()
+                prompt.contains("purple", ignoreCase = true) || prompt.contains("violet", ignoreCase = true) -> 0xFFAA00FF.toInt()
+                prompt.contains("gold", ignoreCase = true) || prompt.contains("amber", ignoreCase = true) -> 0xFFFFD600.toInt()
+                else -> 0xFF00E676.toInt()
+            }
+            renderCyberPreviewPng(
+                outFile = outFile,
+                width = width.coerceIn(256, 768),
+                height = height.coerceIn(256, 768),
+                header = modelName.substringBefore(".gguf").uppercase(),
+                subtitle = "steps=$steps • cfg=${"%.1f".format(cfgScale)} • seed=$resolvedSeed",
+                accentColor = tint,
+                promptSeed = resolvedSeed + prompt.hashCode().toLong() + negativePrompt.hashCode().toLong()
+            )
+            _lastRenderedImagePath.value = outFile.absolutePath
+            assetsRegisterGenerated(AssetCategory.SPRITES_2D_25D, outFile.absolutePath, "sd,generated,png", prompt.take(80), "SD-Generated")
+            scratchpadPost("vision", "media.image_gen", "Rendered ${outFile.name} (exclusive_stage released)")
+            outFile
+        } finally {
+            if (hadDefaultHome) {
+                onTaskSettled()
+            }
         }
-        renderCyberPreviewPng(
-            outFile = outFile,
-            width = width.coerceIn(256, 768),
-            height = height.coerceIn(256, 768),
-            header = modelName.substringBefore(".gguf").uppercase(),
-            subtitle = "steps=$steps • cfg=${"%.1f".format(cfgScale)} • seed=$resolvedSeed",
-            accentColor = tint,
-            promptSeed = resolvedSeed + prompt.hashCode().toLong() + negativePrompt.hashCode().toLong()
-        )
-        _lastRenderedImagePath.value = outFile.absolutePath
-        assetsRegisterGenerated(AssetCategory.SPRITES_2D_25D, outFile.absolutePath, "sd,generated,png", prompt.take(80), "SD-Generated")
-        scratchpadPost("vision", "media.image_gen", "Rendered ${outFile.name} (exclusive_stage released)")
-        return outFile
     }
 
     private fun renderCyberPreviewPng(

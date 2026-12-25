@@ -21,8 +21,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
@@ -43,6 +46,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,9 +57,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.jni.RemoteModelProfile
@@ -76,15 +82,28 @@ fun ModelsTab(
     val providerBreakdown by NativeIzanamiBridge.providerBreakdown.collectAsStateWithLifecycle()
     val remoteProfiles by NativeIzanamiBridge.remoteProfiles.collectAsStateWithLifecycle()
     val activeRemoteId by NativeIzanamiBridge.activeRemoteProfileId.collectAsStateWithLifecycle()
+    val scanned by NativeIzanamiBridge.scannedModels.collectAsStateWithLifecycle()
+    val activeLocal by NativeIzanamiBridge.activeLocalModelState.collectAsStateWithLifecycle()
+    val activeLocalMmproj by NativeIzanamiBridge.activeLocalMmprojState.collectAsStateWithLifecycle()
+    val defaultHomePath by NativeIzanamiBridge.defaultHomeModelPath.collectAsStateWithLifecycle()
+    val specializedStatus by NativeIzanamiBridge.specializedTaskStatus.collectAsStateWithLifecycle()
+    val persistedFolder by NativeIzanamiBridge.modelsFolderState.collectAsStateWithLifecycle()
 
     var auditExpanded by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
     var showOnline by remember { mutableStateOf(true) }
     var uncensoredOnly by remember { mutableStateOf(false) }
 
-    var folderPath by remember { mutableStateOf(NativeIzanamiBridge.getModelsFolder()) }
-    var scanned by remember { mutableStateOf<List<ScannedModelItem>>(emptyList()) }
-    var activeLocal by remember { mutableStateOf(NativeIzanamiBridge.getActiveLocalModel()) }
+    var folderPath by remember(persistedFolder) { mutableStateOf(persistedFolder) }
+
+    LaunchedEffect(Unit) {
+        if (scanned.isEmpty()) {
+            val dir = File(folderPath)
+            if (dir.exists() && dir.isDirectory) {
+                NativeIzanamiBridge.scanAndAutoConnectDefault(folderPath, persistFolder = false)
+            }
+        }
+    }
 
     var selectedProvider by remember { mutableStateOf(RemoteProviderType.GEMINI) }
     var modelName by remember { mutableStateOf(RemoteProviderType.GEMINI.defaultModel) }
@@ -616,25 +635,89 @@ fun ModelsTab(
                     value = folderPath,
                     onValueChange = { folderPath = it },
                     label = { Text("GGUF / ONNX Folder") },
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { NativeIzanamiBridge.scanAndAutoConnectDefault(folderPath) }
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("models_folder_input"),
                     singleLine = true
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
-                        onClick = { scanned = NativeIzanamiBridge.scanModelFolder(folderPath) },
+                        onClick = { NativeIzanamiBridge.scanAndAutoConnectDefault(folderPath) },
                         colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Cyan, contentColor = Color.Black),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("models_scan_button")
                     ) {
-                        Text("Scan Folder", fontWeight = FontWeight.Bold)
+                        Text("Confirm & Scan", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
-                        onClick = {
-                            NativeIzanamiBridge.unloadActiveModel()
-                            activeLocal = ""
-                        },
+                        onClick = { NativeIzanamiBridge.unloadActiveModel(clearDefault = true) },
                         modifier = Modifier.height(48.dp).testTag("models_unload_button")
                     ) {
                         Text("Unload")
+                    }
+                }
+
+                // Connected Default Brain Status Card
+                val activeFileName = activeLocal.substringAfterLast('/')
+                val activeMmName = activeLocalMmproj.substringAfterLast('/')
+                val isHomeConnected = activeLocal.isNotBlank() && activeLocal == defaultHomePath
+                val statusAccent = when {
+                    isHomeConnected -> IzanamiPalette.Emerald
+                    activeLocal.isNotBlank() -> IzanamiPalette.Cyan
+                    else -> IzanamiPalette.Slate
+                }
+                GlassPanel(
+                    tint = statusAccent,
+                    cornerRadius = 14,
+                    modifier = Modifier.fillMaxWidth().testTag("models_connection_status_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = "Model connection status",
+                                tint = statusAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = when {
+                                    isHomeConnected -> "Connected (Default): $activeFileName${if (activeMmName.isNotBlank()) " + mmproj" else ""}"
+                                    activeLocal.isNotBlank() -> "Connected: $activeFileName${if (activeMmName.isNotBlank()) " + mmproj" else ""}"
+                                    else -> "Disconnected: Confirm folder to auto-connect"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (activeLocal.isNotBlank()) Color.White else IzanamiPalette.TextSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (activeMmName.isNotBlank()) {
+                            Text(
+                                text = "Vision projector: $activeMmName",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IzanamiPalette.Emerald
+                            )
+                        }
+                        if (defaultHomePath.isNotBlank() && !isHomeConnected) {
+                            Text(
+                                text = "Home base saved: ${defaultHomePath.substringAfterLast('/')} (auto-restores on task/settled)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IzanamiPalette.Gold
+                            )
+                        }
+                        if (specializedStatus.isNotBlank()) {
+                            Text(
+                                text = specializedStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IzanamiPalette.Cyan
+                            )
+                        }
                     }
                 }
 
@@ -646,7 +729,7 @@ fun ModelsTab(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "No offline models scanned yet. Active local: ${activeLocal.ifBlank { "none" }}",
+                            text = "No offline models found in $folderPath yet. Place .gguf/.onnx/.bin files there and tap Confirm & Scan.",
                             style = MaterialTheme.typography.bodySmall,
                             color = IzanamiPalette.TextSecondary,
                             modifier = Modifier.padding(14.dp)
@@ -655,23 +738,90 @@ fun ModelsTab(
                 } else {
                     scanned.forEach { m ->
                         val isActive = activeLocal == m.path && activeRemoteId.isEmpty()
+                        val isDefaultHome = defaultHomePath == m.path
+                        val isPrimaryCandidate = m.name.endsWith(".gguf", ignoreCase = true) &&
+                            m.role !in setOf("embedder", "tts", "stt_vad", "image_gen")
+                        val roleColor = when (m.role) {
+                            "primary_vlm", "heavy_vlm" -> IzanamiPalette.Emerald
+                            "coder" -> IzanamiPalette.Cyan
+                            "embedder" -> IzanamiPalette.Gold
+                            "tts", "stt_vad" -> Color(0xFFBA68C8)
+                            "draft" -> Color(0xFF4DD0E1)
+                            "image_gen" -> IzanamiPalette.Crimson
+                            else -> IzanamiPalette.Slate
+                        }
                         Surface(
                             onClick = {
-                                NativeIzanamiBridge.remoteActivateProfile("")
-                                NativeIzanamiBridge.selectActiveModel(m.path, m.mmproj)
-                                activeLocal = m.path
+                                if (isPrimaryCandidate) {
+                                    NativeIzanamiBridge.remoteActivateProfile("")
+                                    NativeIzanamiBridge.selectActiveModel(m.path, m.mmproj)
+                                }
                             },
                             shape = RoundedCornerShape(14.dp),
                             color = if (isActive) IzanamiPalette.Emerald.copy(alpha = 0.16f) else Color(0xFF0E1218),
-                            border = BorderStroke(1.dp, if (isActive) IzanamiPalette.Emerald else IzanamiPalette.BorderSpec),
+                            border = BorderStroke(
+                                if (isActive) 1.5.dp else 1.dp,
+                                if (isActive) IzanamiPalette.Emerald else IzanamiPalette.BorderSpec
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(m.name, style = MaterialTheme.typography.titleSmall)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = m.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isDefaultHome) {
+                                        Text(
+                                            text = "DEFAULT",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = IzanamiPalette.Emerald,
+                                            modifier = Modifier
+                                                .padding(start = 8.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(IzanamiPalette.Emerald.copy(alpha = 0.18f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "role=${m.role} • ${m.sizeBytes / (1024 * 1024)} MB",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = roleColor
+                                    )
+                                    if (isPrimaryCandidate && !isDefaultHome) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                NativeIzanamiBridge.setDefaultHomeModel(m.path, m.mmproj)
+                                                NativeIzanamiBridge.selectActiveModel(m.path, m.mmproj)
+                                            },
+                                            border = BorderStroke(1.dp, IzanamiPalette.Emerald.copy(alpha = 0.55f)),
+                                            modifier = Modifier.height(48.dp).testTag("set_default_${m.name.take(16)}")
+                                        ) {
+                                            Text("Set Default", style = MaterialTheme.typography.labelSmall, color = IzanamiPalette.Emerald)
+                                        }
+                                    }
+                                }
                                 Text(
-                                    text = "role=${m.role} • mmproj=${m.mmproj.substringAfterLast('/').ifBlank { "none" }}",
+                                    text = "mmproj=${m.mmproj.substringAfterLast('/').ifBlank { "none" }}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = IzanamiPalette.TextSecondary
+                                    color = if (m.mmproj.isNotBlank()) IzanamiPalette.Emerald.copy(alpha = 0.9f) else IzanamiPalette.TextSecondary
                                 )
                             }
                         }

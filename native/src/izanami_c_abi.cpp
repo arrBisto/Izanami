@@ -211,12 +211,17 @@ int32_t izanami_scan_model_folder(const char* folder_path, char* out_json_buf, s
 int32_t izanami_select_active_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx) {
     if (!g_rt) return IZANAMI_ERR_NOT_INIT;
     g_rt->blackbox.create_checkpoint("model_hot_swap", false);
-    return g_rt->brain_local.load_model(gguf_path, mmproj_path, n_ctx);
+    const int32_t rc = g_rt->brain_local.load_model(gguf_path, mmproj_path, n_ctx);
+    if (rc == IZANAMI_OK && !g_rt->scheduler.has_default_home_model()) {
+        g_rt->scheduler.set_default_home_model("brain.local", gguf_path, mmproj_path);
+    }
+    return rc;
 }
 
 void izanami_unload_active_model(void) {
     if (!g_rt) return;
     g_rt->brain_local.unload_model();
+    g_rt->scheduler.clear_default_home_model();
     g_rt->scheduler.release_current();
 }
 

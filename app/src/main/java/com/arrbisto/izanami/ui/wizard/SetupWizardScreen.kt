@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
@@ -46,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,10 +61,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
 import com.arrbisto.izanami.jni.AvatarDisplayMode
 import com.arrbisto.izanami.jni.AvatarMorph
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
@@ -84,16 +89,27 @@ fun SetupWizardScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val installState by ProotBootstrapManager.installState.collectAsStateWithLifecycle()
+    val scannedModels by NativeIzanamiBridge.scannedModels.collectAsStateWithLifecycle()
+    val selectedModelPath by NativeIzanamiBridge.activeLocalModelState.collectAsStateWithLifecycle()
+    val selectedMmprojPath by NativeIzanamiBridge.activeLocalMmprojState.collectAsStateWithLifecycle()
+    val defaultHomePath by NativeIzanamiBridge.defaultHomeModelPath.collectAsStateWithLifecycle()
     var installJob by remember { mutableStateOf<Job?>(null) }
     var step by remember { mutableIntStateOf(0) }
     var selectedDistro by remember { mutableStateOf(NativeIzanamiBridge.getSelectedDistro()) }
     var modelFolder by remember { mutableStateOf(NativeIzanamiBridge.getModelsFolder()) }
-    var scannedModels by remember { mutableStateOf<List<ScannedModelItem>>(emptyList()) }
-    var selectedModelPath by remember { mutableStateOf(NativeIzanamiBridge.getActiveLocalModel()) }
     var micGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         )
+    }
+
+    LaunchedEffect(step) {
+        if (step == 2 && scannedModels.isEmpty()) {
+            val dir = File(modelFolder)
+            if (dir.exists() && dir.isDirectory) {
+                NativeIzanamiBridge.scanAndAutoConnectDefault(modelFolder, persistFolder = false)
+            }
+        }
     }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -388,17 +404,45 @@ fun SetupWizardScreen(
                         value = modelFolder,
                         onValueChange = { modelFolder = it },
                         label = { Text("GGUF / ONNX Folder Path") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = { NativeIzanamiBridge.scanAndAutoConnectDefault(modelFolder) }
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("wizard_model_folder_input"),
                         singleLine = true
                     )
                     Button(
-                        onClick = { scannedModels = NativeIzanamiBridge.scanModelFolder(modelFolder) },
+                        onClick = { NativeIzanamiBridge.scanAndAutoConnectDefault(modelFolder) },
                         colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Cyan, contentColor = Color.Black),
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wizard_scan_models_button")
                     ) {
                         Icon(Icons.Filled.Memory, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Scan Offline Models")
+                        Text("Confirm Folder & Auto-Connect")
+                    }
+                    if (selectedModelPath.isNotBlank()) {
+                        val activeName = selectedModelPath.substringAfterLast('/')
+                        val mmSuffix = if (selectedMmprojPath.isNotBlank()) " + mmproj" else ""
+                        val prefix = if (selectedModelPath == defaultHomePath) "Connected (Default)" else "Connected"
+                        GlassPanel(tint = IzanamiPalette.Emerald, modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Filled.CheckCircle, "Connected", tint = IzanamiPalette.Emerald, modifier = Modifier.size(18.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("$prefix: $activeName$mmSuffix", style = MaterialTheme.typography.titleSmall, color = Color.White)
+                                    if (selectedMmprojPath.isNotBlank()) {
+                                        Text(
+                                            "Vision: ${selectedMmprojPath.substringAfterLast('/')}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = IzanamiPalette.Emerald
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (scannedModels.isEmpty()) {
                         GlassPanel(tint = IzanamiPalette.Slate, modifier = Modifier.fillMaxWidth()) {
@@ -411,10 +455,14 @@ fun SetupWizardScreen(
                     } else {
                         scannedModels.forEach { m ->
                             val active = selectedModelPath == m.path
+                            val isPrimary = m.name.endsWith(".gguf", ignoreCase = true) &&
+                                m.role !in setOf("embedder", "tts", "stt_vad", "image_gen")
                             Surface(
                                 onClick = {
-                                    selectedModelPath = m.path
-                                    NativeIzanamiBridge.selectActiveModel(m.path, m.mmproj)
+                                    if (isPrimary) {
+                                        NativeIzanamiBridge.setDefaultHomeModel(m.path, m.mmproj)
+                                        NativeIzanamiBridge.selectActiveModel(m.path, m.mmproj)
+                                    }
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (active) IzanamiPalette.Emerald.copy(alpha = 0.16f) else Color(0xFF0E1218),
@@ -423,7 +471,10 @@ fun SetupWizardScreen(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(m.name, style = MaterialTheme.typography.titleSmall)
-                                    Text("role=${m.role} • ${m.sizeBytes / (1024 * 1024)} MB", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        text = "role=${m.role} • ${m.sizeBytes / (1024 * 1024)} MB • mmproj=${m.mmproj.substringAfterLast('/').ifBlank { "none" }}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
                             }
                         }
@@ -452,6 +503,12 @@ fun SetupWizardScreen(
                     if (step < 2) {
                         step++
                     } else {
+                        val dir = File(modelFolder)
+                        if (dir.exists() && dir.isDirectory) {
+                            NativeIzanamiBridge.scanAndAutoConnectDefault(modelFolder)
+                        } else {
+                            NativeIzanamiBridge.setModelsFolder(modelFolder)
+                        }
                         NativeIzanamiBridge.setSetupComplete(true)
                         onComplete()
                     }
