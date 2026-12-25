@@ -39,11 +39,20 @@
 #include "voice_pipeline.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 
 namespace {
+
+struct PendingPromptTask {
+    std::string prompt;
+    bool agent_ui_mode = false;
+};
 
 struct IzanamiRuntime {
     std::string workspace_dir;
@@ -86,6 +95,75 @@ struct IzanamiRuntime {
     izanami::ProceduralMediaDsp media_dsp{scratchpad};
     std::string page0_markdown = "# IZANAMI PAGE 0\n- [SPEC-01] Core engine ready\n- [T-01] Awaiting directive\n";
     std::atomic<bool> initialized{false};
+
+    // Dedicated native inference worker thread (pinned to PERFORMANCE_X1 cores 4..7)
+    std::mutex worker_mutex;
+    std::condition_variable worker_cv;
+    std::deque<PendingPromptTask> prompt_queue;
+    std::atomic<bool> worker_stop{false};
+    std::thread inference_worker;
+
+    void start_inference_worker() noexcept {
+        worker_stop.store(false);
+        inference_worker = std::thread([this]() noexcept {
+            izanami::pin_current_thread(izanami::CoreCluster::PERFORMANCE_X1);
+            for (;;) {
+                PendingPromptTask task;
+                {
+                    std::unique_lock<std::mutex> lock(worker_mutex);
+                    worker_cv.wait(lock, [this]() noexcept {
+                        return worker_stop.load() || !prompt_queue.empty();
+                    });
+                    if (worker_stop.load() && prompt_queue.empty()) {
+                        break;
+                    }
+                    task = std::move(prompt_queue.front());
+                    prompt_queue.pop_front();
+                }
+
+                blackbox.record_event_key("prompt/submit");
+                const auto updated_soul = soul.on_user_utterance(task.prompt.c_str());
+                if (callbacks.on_soul_updated) callbacks.on_soul_updated(&updated_soul);
+
+                std::string warning;
+                const std::string pkg = reflex.foreground_package();
+                if (gotchas.check_preflight(pkg, task.prompt.c_str(), task.agent_ui_mode ? "ui_agent" : "chat", &warning)) {
+                    if (callbacks.on_state_changed) {
+                        callbacks.on_state_changed(AGENT_STATE_GOTCHA_TRIPPED, 0.0f, 0.0f, "memory.gotcha");
+                    }
+                }
+
+                const std::string slot2 = page0_markdown + (warning.empty() ? "" : ("\n" + warning));
+                std::string slot3 = scratchpad.build_slot3_swap_frame();
+                if (task.agent_ui_mode) slot3 += "\n" + reflex.format_compact_node_list();
+
+                std::string out_resp;
+                int32_t rc = IZANAMI_OK;
+                if (brain_remote.has_active_profile()) {
+                    rc = brain_remote.stream_completion("IZANAMI_SLOT1_KERNEL", task.prompt.c_str(), &out_resp);
+                } else {
+                    rc = brain_local.generate("IZANAMI_SLOT1_KERNEL", slot2.c_str(), slot3.c_str(),
+                                              task.prompt.c_str(), task.agent_ui_mode, &out_resp);
+                }
+
+                hippocampus.observe_task_settled(pkg + ":" + task.prompt.substr(0, 32), out_resp, rc == IZANAMI_OK);
+                scratchpad.on_task_settled();
+            }
+        });
+    }
+
+    void stop_inference_worker() noexcept {
+        brain_local.interrupt();
+        {
+            std::lock_guard<std::mutex> lock(worker_mutex);
+            worker_stop.store(true);
+            prompt_queue.clear();
+        }
+        worker_cv.notify_all();
+        if (inference_worker.joinable()) {
+            inference_worker.join();
+        }
+    }
 };
 
 std::unique_ptr<IzanamiRuntime> g_rt;
@@ -142,6 +220,7 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
     g_rt->cpp_libs.set_workspace_dir(g_rt->workspace_dir);
     g_rt->apk_builder.set_workspace_dir(g_rt->workspace_dir);
     g_rt->binary_suite.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->start_inference_worker();
     g_rt->initialized.store(true);
 
     if (g_rt->callbacks.on_page0_updated) {
@@ -152,6 +231,8 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
 
 void izanami_shutdown(void) {
     if (!g_rt) return;
+    g_rt->initialized.store(false);
+    g_rt->stop_inference_worker();
     g_rt->voice.stop_speaking();
     g_rt->brain_local.unload_model();
     g_rt->vault.lock();
@@ -161,36 +242,15 @@ void izanami_shutdown(void) {
 
 int32_t izanami_submit_user_prompt(const char* utf8_prompt, bool agent_ui_mode) {
     if (!g_rt || !g_rt->initialized.load()) return IZANAMI_ERR_NOT_INIT;
-    if (!utf8_prompt) return IZANAMI_ERR_INVALID_ARG;
+    if (!utf8_prompt || utf8_prompt[0] == '\0') return IZANAMI_ERR_INVALID_ARG;
 
-    g_rt->blackbox.record_event_key("prompt/submit");
-    const auto updated_soul = g_rt->soul.on_user_utterance(utf8_prompt);
-    if (g_rt->callbacks.on_soul_updated) g_rt->callbacks.on_soul_updated(&updated_soul);
-
-    std::string warning;
-    const std::string pkg = g_rt->reflex.foreground_package();
-    if (g_rt->gotchas.check_preflight(pkg, utf8_prompt, agent_ui_mode ? "ui_agent" : "chat", &warning)) {
-        if (g_rt->callbacks.on_state_changed) {
-            g_rt->callbacks.on_state_changed(AGENT_STATE_GOTCHA_TRIPPED, 0.0f, 0.0f, "memory.gotcha");
-        }
+    {
+        std::lock_guard<std::mutex> lock(g_rt->worker_mutex);
+        if (g_rt->worker_stop.load()) return IZANAMI_ERR_NOT_INIT;
+        g_rt->prompt_queue.push_back(PendingPromptTask{std::string(utf8_prompt), agent_ui_mode});
     }
-
-    const std::string slot2 = g_rt->page0_markdown + (warning.empty() ? "" : ("\n" + warning));
-    std::string slot3 = g_rt->scratchpad.build_slot3_swap_frame();
-    if (agent_ui_mode) slot3 += "\n" + g_rt->reflex.format_compact_node_list();
-
-    std::string out_resp;
-    int32_t rc = IZANAMI_OK;
-    if (g_rt->brain_remote.has_active_profile()) {
-        rc = g_rt->brain_remote.stream_completion("IZANAMI_SLOT1_KERNEL", utf8_prompt, &out_resp);
-    } else {
-        rc = g_rt->brain_local.generate("IZANAMI_SLOT1_KERNEL", slot2.c_str(), slot3.c_str(),
-                                        utf8_prompt, agent_ui_mode, &out_resp);
-    }
-
-    g_rt->hippocampus.observe_task_settled(pkg + ":" + std::string(utf8_prompt).substr(0, 32), out_resp, rc == IZANAMI_OK);
-    g_rt->scratchpad.on_task_settled();
-    return rc;
+    g_rt->worker_cv.notify_one();
+    return IZANAMI_OK;
 }
 
 int32_t izanami_push_screen_state(const char* foreground_pkg, const ui_node_pod_t* nodes, size_t node_count) {

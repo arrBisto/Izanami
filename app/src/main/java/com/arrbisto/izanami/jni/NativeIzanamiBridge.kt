@@ -1148,15 +1148,15 @@ object NativeIzanamiBridge {
                 "${gotchaPrefix}Launching VSCodroid workspace."
             }
             else -> {
-                val s = _soulVector.value
-                val tone = when {
-                    s.intensity > 0.5f -> "Fired up and locked in."
-                    s.edge > 0.55f -> "Sharp edge active — don't blink."
-                    s.edge < -0.25f -> "Keeping it smooth and playful for you."
-                    else -> "All subsystems nominal."
+                val modelLabel = activeLocalModelPath.substringAfterLast('/')
+                when {
+                    activeLocalModelPath.isBlank() ->
+                        "${gotchaPrefix}No local GGUF model loaded. Select a model in the Models tab or connect an online model to chat."
+                    !nativeLibraryLoaded ->
+                        "${gotchaPrefix}Local GGUF selected ($modelLabel), but libizanami_core.so is not loaded in this build. Compile with Android NDK/CMake for on-device llama.cpp inference, or switch to an online model in the Models tab."
+                    else ->
+                        "${gotchaPrefix}Local llama.cpp worker ready for $modelLabel (awaiting native JNI inference callback)."
                 }
-                val modelLabel = activeLocalModelPath.substringAfterLast('/').ifBlank { "no GGUF loaded (select one in Models tab)" }
-                "${gotchaPrefix}$tone Active local slot: $modelLabel. Soul [val=${"%.2f".format(s.valence)}, edge=${"%.2f".format(s.edge)}, humor=${"%.2f".format(s.humor)}, heat=${"%.2f".format(s.intensity)}]."
             }
         }
     }

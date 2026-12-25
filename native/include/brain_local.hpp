@@ -47,6 +47,12 @@ public:
     static const char* ui_agent_bnf_grammar() noexcept;
 
 private:
+    static void ensure_backend_initialized() noexcept;
+    void unload_model_locked() noexcept;
+    std::string active_model_label_locked() const noexcept;
+    bool is_gemma_model_locked() const noexcept;
+    std::string format_prompt_with_template_locked(const std::string& system_prompt,
+                                                   const std::string& user_prompt) const noexcept;
     size_t compute_unchanged_prefix_bytes(const std::string& next_prompt) const noexcept;
 
     ExclusiveScheduler& scheduler_;
@@ -56,6 +62,7 @@ private:
     llama_model* model_ = nullptr;
     llama_context* ctx_ = nullptr;
     int32_t n_ctx_ = 4096;
+    int32_t n_batch_ = 512;
     std::string model_path_;
     std::string mmproj_path_;
     std::string draft_model_path_;
