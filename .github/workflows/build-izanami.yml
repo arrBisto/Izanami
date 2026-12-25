@@ -60,9 +60,11 @@ jobs:
           echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
           echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "${GITHUB_ENV}"
 
-          # Resolve an actual published SDK CMake package >= 3.22 (cmake;3.24.1 does not exist in Google's SDK repo)
+          # Resolve exact published package IDs from column 1 (never truncate suffixes or fabricate preview IDs like android-38)
           SDK_LIST="$("${SDKMANAGER}" --list 2>/dev/null || true)"
-          AVAILABLE_CMAKE="$(printf '%s\n' "${SDK_LIST}" | grep -oE 'cmake;3\.(2[2-9]|[3-9][0-9])\.[0-9]+' | sort -Vu | tail -n 1 || true)"
+          SDK_IDS="$(printf '%s\n' "${SDK_LIST}" | awk -F'|' '{gsub(/^[ \t]+|[ \t]+$/, "", $1); if ($1 != "") print $1}' | sort -u)"
+
+          AVAILABLE_CMAKE="$(printf '%s\n' "${SDK_IDS}" | grep -E '^cmake;3\.(2[2-9]|[3-9][0-9])\.[0-9]+$' | sort -Vu | tail -n 1 || true)"
           if [ -n "${AVAILABLE_CMAKE}" ]; then
             echo "Installing ${AVAILABLE_CMAKE}"
             "${SDKMANAGER}" "${AVAILABLE_CMAKE}"
@@ -75,19 +77,33 @@ jobs:
             cmake --version
           fi
 
-          # Match app/build.gradle.kts compileSdk 37; gracefully fall back to latest installed platform/build-tools if mirror omits 37
-          if printf '%s\n' "${SDK_LIST}" | grep -qE 'platforms;android-37(\s|\||$)'; then
-            TARGET_PLAT="platforms;android-37"
-          else
-            TARGET_PLAT="$(printf '%s\n' "${SDK_LIST}" | grep -oE 'platforms;android-[0-9]+' | sort -Vu | tail -n 1 || echo 'platforms;android-35')"
+          # Match app/build.gradle.kts compileSdk release(37) minorApiLevel 0 (published as platforms;android-37.0 or platforms;android-37)
+          TARGET_PLAT=""
+          for candidate in "platforms;android-37.0" "platforms;android-37" "platforms;android-36.0" "platforms;android-36" "platforms;android-35"; do
+            if printf '%s\n' "${SDK_IDS}" | grep -qxF "${candidate}"; then
+              TARGET_PLAT="${candidate}"
+              break
+            fi
+          done
+          if [ -z "${TARGET_PLAT}" ]; then
+            echo "ERROR: No stable Android SDK platform (37.0/37/36.0/36/35) found in sdkmanager --list" >&2
+            printf '%s\n' "${SDK_IDS}" | grep '^platforms;android-' || true
+            exit 1
           fi
           echo "Installing ${TARGET_PLAT}"
           "${SDKMANAGER}" "${TARGET_PLAT}"
 
-          if printf '%s\n' "${SDK_LIST}" | grep -qE 'build-tools;37\.0\.0(\s|\||$)'; then
-            TARGET_BT="build-tools;37.0.0"
-          else
-            TARGET_BT="$(printf '%s\n' "${SDK_LIST}" | grep -oE 'build-tools;[0-9]+\.[0-9]+\.[0-9]+' | sort -Vu | tail -n 1 || echo 'build-tools;35.0.0')"
+          TARGET_BT=""
+          for candidate in "build-tools;37.0.0" "build-tools;36.0.0" "build-tools;35.0.0"; do
+            if printf '%s\n' "${SDK_IDS}" | grep -qxF "${candidate}"; then
+              TARGET_BT="${candidate}"
+              break
+            fi
+          done
+          if [ -z "${TARGET_BT}" ]; then
+            echo "ERROR: No stable Android build-tools (37.0.0/36.0.0/35.0.0) found in sdkmanager --list" >&2
+            printf '%s\n' "${SDK_IDS}" | grep '^build-tools;' || true
+            exit 1
           fi
           echo "Installing ${TARGET_BT}"
           "${SDKMANAGER}" "${TARGET_BT}"
