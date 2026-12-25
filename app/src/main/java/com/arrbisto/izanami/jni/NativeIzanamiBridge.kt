@@ -242,21 +242,43 @@ enum class TargetCpuArch(val code: Int, val label: String) {
 }
 
 data class SoulVector(
-    val valence: Float = 0.35f,
-    val edge: Float = 0.45f,
-    val humor: Float = 0.50f,
-    val intensity: Float = 0.20f,
+    val joyPlayfulness: Float = 0.35f,      // -1.0 (somber/melancholic) .. +1.0 (bubbly/playful)
+    val warmthAffection: Float = 0.42f,     // -1.0 (cold/detached)      .. +1.0 (warm/caring)
+    val flirtTease: Float = 0.28f,          //  0.0 (neutral)            .. +1.0 (flirty/teasing)
+    val sarcasmSass: Float = 0.45f,         //  0.0 (earnest)            .. +1.0 (sharp/sarcastic/sassy)
+    val banterMischief: Float = 0.55f,      //  0.0 (straight-laced)     .. +1.0 (witty banter/mischievous)
+    val darkDirtyHumor: Float = 0.35f,      //  0.0 (clean)              .. +1.0 (dark/dirty jokes)
+    val aggressionHeat: Float = 0.15f,      // -1.0 (calm/zen)           .. +1.0 (fierce/aggressive/cussing)
+    val curiosityIntrigue: Float = 0.48f,   //  0.0 (unbothered)         .. +1.0 (intrigued/"Oooo..." fascinated)
+    val confidenceDominance: Float = 0.40f, // -1.0 (shy/hesitant)       .. +1.0 (bold/commanding)
+    val breathinessIntimacy: Float = 0.25f, //  0.0 (crisp projection)   .. +1.0 (soft/breathy/close-mic)
     val uncensoredEnabled: Boolean = true,
     val mirrorUserEnergy: Boolean = true
-)
+) {
+    fun formatSlot2Telemetry(): String =
+        "[SOUL12: play=${"%.2f".format(joyPlayfulness)}, warm=${"%.2f".format(warmthAffection)}, " +
+            "flirt=${"%.2f".format(flirtTease)}, sass=${"%.2f".format(sarcasmSass)}, " +
+            "banter=${"%.2f".format(banterMischief)}, dark=${"%.2f".format(darkDirtyHumor)}, " +
+            "heat=${"%.2f".format(aggressionHeat)}, intrigue=${"%.2f".format(curiosityIntrigue)}, " +
+            "conf=${"%.2f".format(confidenceDominance)}, breath=${"%.2f".format(breathinessIntimacy)}, " +
+            "uncensored=${if (uncensoredEnabled) 1 else 0}] Naturally embed expressive vocal tags " +
+            "(*sigh*, *chuckle*, Oooo..., hmm..., ugh...) when emotionally appropriate."
+}
 
 data class AvatarMorph(
-    val jawOpen: Float = 0f,
-    val mouthWide: Float = 0f,
-    val lipRound: Float = 0f,
-    val browTilt: Float = 0f,
-    val eyeGlow: Float = 0.42f
-)
+    val visemeAh: Float = 0f,     // 0.0 .. 1.0 (open jaw: "ah", "aa")
+    val visemeEe: Float = 0f,     // 0.0 .. 1.0 (wide spread: "ee", "ih", "ay")
+    val visemeOo: Float = 0f,     // 0.0 .. 1.0 (pursed round: "oo", "oh", "w")
+    val visemeMbp: Float = 0f,    // 0.0 .. 1.0 (closed pressed lips: "m", "b", "p")
+    val visemeFv: Float = 0f,     // 0.0 .. 1.0 (lower lip tuck: "f", "v")
+    val browTilt: Float = 0f,     // -1.0 (fierce/furrowed) .. +1.0 (playful/intrigued raised)
+    val eyeSquint: Float = 0f,    //  0.0 (wide open)       .. +1.0 (smirk/laugh/sultry squint)
+    val headTiltDeg: Float = 0f,  // -6.0 .. +6.0 degrees organic speech sway
+    val eyeGlow: Float = 0.42f    //  0.3 .. 1.0 reactive emerald pulse
+) {
+    val mouthEnergy: Float
+        get() = maxOf(visemeAh, visemeEe, visemeOo, visemeMbp, visemeFv)
+}
 
 data class AvatarAnchors(
     val leftEyeX: Float = 0.41f,
@@ -870,25 +892,66 @@ object NativeIzanamiBridge {
                     st == AgentVisualState.LISTENING -> 0.72f + 0.18f * sin(ms * 0.010f)
                     else -> 0.42f + 0.10f * sin(ms * 0.004f)
                 }
-                if (ms >= lastTickBlinkAt) {
+                val blinking = if (ms >= lastTickBlinkAt) {
                     if (ms < lastTickBlinkAt + 140) {
-                        glow = 0.06f
+                        glow = 0.30f
+                        true
                     } else {
                         lastTickBlinkAt = ms + 3200 + (ms % 1600)
+                        false
                     }
+                } else false
+
+                val brow = (
+                    s.curiosityIntrigue * 0.45f +
+                        s.joyPlayfulness * 0.25f -
+                        s.aggressionHeat * 0.55f -
+                        s.sarcasmSass * 0.22f +
+                        if (st == AgentVisualState.THINKING) 0.16f else 0f
+                    ).coerceIn(-1f, 1f)
+                val baseSquint = (
+                    s.flirtTease * 0.32f +
+                        s.banterMischief * 0.20f +
+                        s.breathinessIntimacy * 0.18f +
+                        max(0f, s.joyPlayfulness) * 0.16f -
+                        s.curiosityIntrigue * 0.14f
+                    ).coerceIn(0f, 0.72f)
+                val squint = if (blinking) 0.96f else baseSquint
+                val swayAmp = if (speaking) (2.2f + s.joyPlayfulness * 1.4f + s.flirtTease * 1.4f).coerceIn(1.2f, 5.2f)
+                else (1.0f + s.curiosityIntrigue * 1.5f + s.flirtTease * 1.2f).coerceIn(0.6f, 3.4f)
+                val tiltDeg = (sin(ms * 0.0014f) * swayAmp + s.confidenceDominance * 0.9f).coerceIn(-6f, 6f)
+
+                if (speaking) {
+                    val vAh = (0.18f + 0.48f * abs(sin(ms * 0.019f))).coerceIn(0f, 1f)
+                    val vEe = (0.14f + 0.42f * abs(sin(ms * 0.013f + 0.9f))).coerceIn(0f, 1f)
+                    val vOo = (0.10f + 0.36f * abs(cos(ms * 0.011f))).coerceIn(0f, 1f)
+                    val vMbp = if ((ms % 520L) < 70L) 0.72f else (_avatarMorph.value.visemeMbp * 0.65f)
+                    val vFv = if ((ms % 680L) in 300L..360L) 0.52f else (_avatarMorph.value.visemeFv * 0.65f)
+                    _avatarMorph.value = AvatarMorph(
+                        visemeAh = vAh,
+                        visemeEe = vEe,
+                        visemeOo = vOo,
+                        visemeMbp = vMbp,
+                        visemeFv = vFv,
+                        browTilt = brow,
+                        eyeSquint = squint,
+                        headTiltDeg = tiltDeg,
+                        eyeGlow = glow.coerceIn(0.30f, 1f)
+                    )
+                } else {
+                    val cur = _avatarMorph.value
+                    _avatarMorph.value = cur.copy(
+                        visemeAh = cur.visemeAh * 0.72f,
+                        visemeEe = cur.visemeEe * 0.72f,
+                        visemeOo = cur.visemeOo * 0.72f,
+                        visemeMbp = cur.visemeMbp * 0.72f,
+                        visemeFv = cur.visemeFv * 0.72f,
+                        browTilt = cur.browTilt + (brow - cur.browTilt) * 0.18f,
+                        eyeSquint = cur.eyeSquint + (squint - cur.eyeSquint) * (if (blinking) 0.68f else 0.22f),
+                        headTiltDeg = cur.headTiltDeg + (tiltDeg - cur.headTiltDeg) * 0.10f,
+                        eyeGlow = glow.coerceIn(0.30f, 1f)
+                    )
                 }
-                val brow = (s.valence * 0.50f - s.intensity * 0.50f - s.edge * 0.25f).coerceIn(-1f, 1f)
-                val jaw = if (speaking) (0.28f + 0.45f * abs(sin(ms * 0.022f))).coerceIn(0f, 1f)
-                else (_avatarMorph.value.jawOpen * 0.72f)
-                val wide = if (speaking) (0.25f + 0.55f * abs(sin(ms * 0.013f))) else (_avatarMorph.value.mouthWide * 0.72f)
-                val round = if (speaking) (0.18f + 0.45f * abs(cos(ms * 0.011f))) else (_avatarMorph.value.lipRound * 0.72f)
-                _avatarMorph.value = AvatarMorph(
-                    jawOpen = jaw,
-                    mouthWide = wide,
-                    lipRound = round,
-                    browTilt = brow,
-                    eyeGlow = glow.coerceIn(0.05f, 1f)
-                )
             }
         }
     }
@@ -929,11 +992,17 @@ object NativeIzanamiBridge {
             allTimeCompletionTokens = p.getLong("tok_ac", 0L),
             budgetAlertThreshold = p.getLong("tok_budget", 250_000L)
         )
-        _soulVector.value = SoulVector(
-            valence = p.getFloat("soul_val", 0.35f),
-            edge = p.getFloat("soul_edge", 0.45f),
-            humor = p.getFloat("soul_hum", 0.50f),
-            intensity = p.getFloat("soul_int", 0.20f),
+        _soulVector.value = readSoulStateMmap() ?: SoulVector(
+            joyPlayfulness = p.getFloat("soul_play", 0.35f),
+            warmthAffection = p.getFloat("soul_warm", 0.42f),
+            flirtTease = p.getFloat("soul_flirt", 0.28f),
+            sarcasmSass = p.getFloat("soul_sass", 0.45f),
+            banterMischief = p.getFloat("soul_banter", 0.55f),
+            darkDirtyHumor = p.getFloat("soul_dark", 0.35f),
+            aggressionHeat = p.getFloat("soul_heat", 0.15f),
+            curiosityIntrigue = p.getFloat("soul_intrigue", 0.48f),
+            confidenceDominance = p.getFloat("soul_conf", 0.40f),
+            breathinessIntimacy = p.getFloat("soul_breath", 0.25f),
             uncensoredEnabled = p.getBoolean("soul_unc", true),
             mirrorUserEnergy = p.getBoolean("soul_mir", true)
         )
@@ -1226,7 +1295,7 @@ object NativeIzanamiBridge {
             _page0Markdown.value = buildString {
                 appendLine("# IZANAMI PAGE 0 — LIVE EXECUTION STATE")
                 appendLine("- [SPEC-01] Active: ${if (activeRemote != null) activeRemote.modelName else activeLocalModelPath.substringAfterLast('/').ifBlank { "Local Core" }}")
-                appendLine("- [SPEC-02] SLOT_1_KERNEL locked | Soul val=${"%.2f".format(_soulVector.value.valence)} edge=${"%.2f".format(_soulVector.value.edge)}")
+                appendLine("- [SPEC-02] SLOT_1_KERNEL locked | Soul play=${"%.2f".format(_soulVector.value.joyPlayfulness)} sass=${"%.2f".format(_soulVector.value.sarcasmSass)} flirt=${"%.2f".format(_soulVector.value.flirtTease)} intrigue=${"%.2f".format(_soulVector.value.curiosityIntrigue)}")
                 appendLine("- [T-LAST] Completed: \"${trimmed.take(40)}\"")
                 appendLine("- [ARENA] Gotchas=${gotchas.size} Skills=${skills.size} RAG=${ragChunks.size}")
             }
@@ -1339,32 +1408,59 @@ object NativeIzanamiBridge {
     }
 
     private fun applyEnergyReciprocity(prompt: String) {
-        val lower = prompt.lowercase()
         val s = _soulVector.value
+        if (!s.mirrorUserEnergy) return
+        val lower = prompt.lowercase()
         val letters = prompt.filter { it.isLetter() }
         val capsRatio = if (letters.length > 4) letters.count { it.isUpperCase() }.toFloat() / letters.length else 0f
-        var valNext = s.valence
-        var edgeNext = s.edge
-        var humNext = s.humor
-        var intNext = s.intensity
-        if (capsRatio > 0.45f || prompt.count { it == '!' } >= 2) {
-            intNext += 0.25f; edgeNext += 0.15f
+
+        var play = s.joyPlayfulness
+        var warm = s.warmthAffection
+        var flirt = s.flirtTease
+        var sass = s.sarcasmSass
+        var banter = s.banterMischief
+        var dark = s.darkDirtyHumor
+        var heat = s.aggressionHeat
+        var intrigue = s.curiosityIntrigue
+        var conf = s.confidenceDominance
+        var breath = s.breathinessIntimacy
+
+        if (lower.contains("haha") || lower.contains("lol") || lower.contains("lmao") || lower.contains("roast") || lower.contains("jk") || lower.contains("banter")) {
+            play += 0.22f; banter += 0.25f; sass += 0.14f; warm += 0.08f
         }
-        if (lower.contains("haha") || lower.contains("lol") || lower.contains("roast")) {
-            valNext += 0.20f; humNext += 0.22f
+        if (lower.contains("flirt") || lower.contains("cute") || lower.contains("babe") || lower.contains("kiss") || lower.contains("tease") || lower.contains("hey")) {
+            flirt += 0.26f; warm += 0.18f; breath += 0.22f; banter += 0.12f; heat -= 0.10f
         }
-        if (lower.contains("cute") || lower.contains("hey") || lower.contains("flirt")) {
-            valNext += 0.15f; edgeNext -= 0.30f
+        if (lower.contains("dark") || lower.contains("dirty") || lower.contains("cursed") || lower.contains("unhinged") || lower.contains("nsfw")) {
+            dark += 0.30f; banter += 0.18f; sass += 0.15f; conf += 0.10f
         }
-        if (lower.contains("damn") || lower.contains("wtf") || lower.contains("hell")) {
-            intNext += 0.25f; edgeNext += 0.20f; humNext += 0.15f
+        if (capsRatio > 0.45f || prompt.count { it == '!' } >= 2 || lower.contains("damn") || lower.contains("wtf") || lower.contains("hell") || lower.contains("fuck") || lower.contains("shit")) {
+            heat += 0.28f; sass += 0.20f; conf += 0.18f; breath -= 0.08f
         }
-        _soulVector.value = s.copy(
-            valence = valNext.coerceIn(-1f, 1f),
-            edge = edgeNext.coerceIn(-1f, 1f),
-            humor = humNext.coerceIn(-1f, 1f),
-            intensity = intNext.coerceIn(-1f, 1f)
+        if (lower.contains("oooo") || lower.contains("wait really") || lower.contains("no way") || lower.contains("tell me more") || prompt.contains("?!")) {
+            intrigue += 0.30f; play += 0.15f; warm += 0.10f
+        }
+        if (lower.contains("tired") || lower.contains("sad") || lower.contains("rough day") || lower.contains("stressed") || lower.contains("exhausted")) {
+            warm += 0.28f; breath += 0.16f; play -= 0.14f; heat -= 0.22f; sass -= 0.20f
+        }
+        if (lower.contains("analyze") || lower.contains("benchmark") || lower.contains("disassemble") || lower.contains("debug") || lower.contains("prove")) {
+            intrigue += 0.18f; conf += 0.14f; flirt -= 0.10f; heat -= 0.12f
+        }
+
+        val updated = s.copy(
+            joyPlayfulness = play.coerceIn(-1f, 1f),
+            warmthAffection = warm.coerceIn(-1f, 1f),
+            flirtTease = flirt.coerceIn(0f, 1f),
+            sarcasmSass = sass.coerceIn(0f, 1f),
+            banterMischief = banter.coerceIn(0f, 1f),
+            darkDirtyHumor = dark.coerceIn(0f, 1f),
+            aggressionHeat = heat.coerceIn(-1f, 1f),
+            curiosityIntrigue = intrigue.coerceIn(0f, 1f),
+            confidenceDominance = conf.coerceIn(-1f, 1f),
+            breathinessIntimacy = breath.coerceIn(0f, 1f)
         )
+        _soulVector.value = updated
+        persistSoulState(updated)
     }
 
     fun pushScreenState(foregroundPkg: String, nodeSummary: String) {
@@ -1622,15 +1718,98 @@ object NativeIzanamiBridge {
     }
 
     fun soulSetBaseline(baseline: SoulVector) {
-        _soulVector.value = baseline
+        val sanitized = baseline.copy(
+            joyPlayfulness = baseline.joyPlayfulness.coerceIn(-1f, 1f),
+            warmthAffection = baseline.warmthAffection.coerceIn(-1f, 1f),
+            flirtTease = baseline.flirtTease.coerceIn(0f, 1f),
+            sarcasmSass = baseline.sarcasmSass.coerceIn(0f, 1f),
+            banterMischief = baseline.banterMischief.coerceIn(0f, 1f),
+            darkDirtyHumor = baseline.darkDirtyHumor.coerceIn(0f, 1f),
+            aggressionHeat = baseline.aggressionHeat.coerceIn(-1f, 1f),
+            curiosityIntrigue = baseline.curiosityIntrigue.coerceIn(0f, 1f),
+            confidenceDominance = baseline.confidenceDominance.coerceIn(-1f, 1f),
+            breathinessIntimacy = baseline.breathinessIntimacy.coerceIn(0f, 1f)
+        )
+        _soulVector.value = sanitized
+        persistSoulState(sanitized)
+    }
+
+    private fun persistSoulState(s: SoulVector) {
         prefs?.edit()
-            ?.putFloat("soul_val", baseline.valence)
-            ?.putFloat("soul_edge", baseline.edge)
-            ?.putFloat("soul_hum", baseline.humor)
-            ?.putFloat("soul_int", baseline.intensity)
-            ?.putBoolean("soul_unc", baseline.uncensoredEnabled)
-            ?.putBoolean("soul_mir", baseline.mirrorUserEnergy)
+            ?.putFloat("soul_play", s.joyPlayfulness)
+            ?.putFloat("soul_warm", s.warmthAffection)
+            ?.putFloat("soul_flirt", s.flirtTease)
+            ?.putFloat("soul_sass", s.sarcasmSass)
+            ?.putFloat("soul_banter", s.banterMischief)
+            ?.putFloat("soul_dark", s.darkDirtyHumor)
+            ?.putFloat("soul_heat", s.aggressionHeat)
+            ?.putFloat("soul_intrigue", s.curiosityIntrigue)
+            ?.putFloat("soul_conf", s.confidenceDominance)
+            ?.putFloat("soul_breath", s.breathinessIntimacy)
+            ?.putBoolean("soul_unc", s.uncensoredEnabled)
+            ?.putBoolean("soul_mir", s.mirrorUserEnergy)
             ?.apply()
+        writeSoulStateMmap(s)
+    }
+
+    private fun writeSoulStateMmap(s: SoulVector) {
+        val dir = workspaceDir ?: return
+        runCatching {
+            val f = File(dir, "soul_state.mmap")
+            val buf = ByteBuffer.allocate(112).order(ByteOrder.LITTLE_ENDIAN)
+            buf.putLong(0x495A4E534F554C32L) // "IZNSOUL2"
+            buf.putInt(12)
+            buf.putInt(0)
+            buf.putLong(System.currentTimeMillis())
+            repeat(2) {
+                buf.putFloat(s.joyPlayfulness)
+                buf.putFloat(s.warmthAffection)
+                buf.putFloat(s.flirtTease)
+                buf.putFloat(s.sarcasmSass)
+                buf.putFloat(s.banterMischief)
+                buf.putFloat(s.darkDirtyHumor)
+                buf.putFloat(s.aggressionHeat)
+                buf.putFloat(s.curiosityIntrigue)
+                buf.putFloat(s.confidenceDominance)
+                buf.putFloat(s.breathinessIntimacy)
+                buf.put(if (s.uncensoredEnabled) 1 else 0)
+                buf.put(if (s.mirrorUserEnergy) 1 else 0)
+                buf.putShort(0) // struct padding
+            }
+            RandomAccessFile(f, "rw").use { raf ->
+                raf.seek(0)
+                raf.write(buf.array())
+            }
+        }
+    }
+
+    private fun readSoulStateMmap(): SoulVector? {
+        val dir = workspaceDir ?: return null
+        return runCatching {
+            val f = File(dir, "soul_state.mmap")
+            if (!f.exists() || f.length() < 112L) return null
+            val bytes = ByteArray(112)
+            RandomAccessFile(f, "r").use { raf -> raf.readFully(bytes) }
+            val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            if (buf.long != 0x495A4E534F554C32L || buf.int != 12) return null
+            buf.int // reserved
+            buf.long // last_update_ms
+            buf.position(24 + 44) // active vector
+            SoulVector(
+                joyPlayfulness = buf.float.coerceIn(-1f, 1f),
+                warmthAffection = buf.float.coerceIn(-1f, 1f),
+                flirtTease = buf.float.coerceIn(0f, 1f),
+                sarcasmSass = buf.float.coerceIn(0f, 1f),
+                banterMischief = buf.float.coerceIn(0f, 1f),
+                darkDirtyHumor = buf.float.coerceIn(0f, 1f),
+                aggressionHeat = buf.float.coerceIn(-1f, 1f),
+                curiosityIntrigue = buf.float.coerceIn(0f, 1f),
+                confidenceDominance = buf.float.coerceIn(-1f, 1f),
+                breathinessIntimacy = buf.float.coerceIn(0f, 1f),
+                uncensoredEnabled = buf.get().toInt() != 0,
+                mirrorUserEnergy = buf.get().toInt() != 0
+            )
+        }.getOrNull()
     }
 
     // v0.2 Scratch Pad
@@ -1880,36 +2059,158 @@ object NativeIzanamiBridge {
 
     fun voiceSpeakText(text: String) {
         if (text.isBlank() || !_voiceConfig.value.voiceOutputEnabled) return
-        scope.launch {
+        interrupted = false
+        scope.launch(Dispatchers.Default) {
             val rate = 24000
-            val chunk = 384 // 16 ms = 60 FPS lip-sync
+            val chunk = 384 // 16 ms = 60 FPS coarticulated lip-sync
             val cfg = _voiceConfig.value
-            val pitch = cfg.gender.basePitchHz * (1f + cfg.pitchShift + _soulVector.value.valence * 0.06f)
-            val totalChunks = (text.length * 1.5f / cfg.speechRate).toInt().coerceIn(22, 95)
-            for (c in 0 until totalChunks) {
-                if (interrupted) break
-                val env = (0.35f + 0.65f * abs(sin(c * 0.44f)))
-                val pcm = ShortArray(chunk) { i ->
-                    val t = (c * chunk + i).toFloat() / rate
-                    val sample = (0.6f * sin(2f * PI.toFloat() * pitch * t) +
-                        0.25f * sin(2f * PI.toFloat() * pitch * 2f * t)) * env * 0.22f
-                    (sample * 32767f).toInt().coerceIn(-32767, 32767).toShort()
-                }
-                _avatarMorph.value = _avatarMorph.value.copy(
-                    jawOpen = (env * 0.92f).coerceIn(0f, 1f),
-                    mouthWide = (abs(sin(c * 0.27f)) * env).coerceIn(0f, 1f),
-                    lipRound = (abs(cos(c * 0.21f)) * env).coerceIn(0f, 1f),
-                    eyeGlow = (0.65f + 0.30f * env).coerceIn(0.2f, 1f)
+            val s = _soulVector.value
+            val lower = text.lowercase()
+            val dynamicSpeed = (
+                cfg.speechRate *
+                    (1f + s.aggressionHeat * 0.14f + s.joyPlayfulness * 0.08f - s.breathinessIntimacy * 0.12f - s.flirtTease * 0.06f)
+                ).coerceIn(0.82f, 1.22f)
+            val basePitch = cfg.gender.basePitchHz * (
+                1f + cfg.pitchShift + s.joyPlayfulness * 0.06f + s.curiosityIntrigue * 0.05f - s.breathinessIntimacy * 0.04f
                 )
-                _ttsPcmEvents.tryEmit(pcm to rate)
-                delay(16)
+
+            data class ExpressiveBeat(
+                val chunks: Int,
+                val ah: Float,
+                val ee: Float,
+                val oo: Float,
+                val mbp: Float,
+                val fv: Float,
+                val pitchMul: Float,
+                val breathNoise: Float,
+                val vibratoHz: Float,
+                val brow: Float,
+                val squint: Float,
+                val tilt: Float
+            )
+
+            val beats = mutableListOf<ExpressiveBeat>()
+            // Automatic subtle pre-sentence inhale breath (96 ms)
+            beats.add(ExpressiveBeat(6, 0.22f, 0.12f, 0.18f, 0f, 0f, 0f, 0.26f, 0f, 0.28f, 0.08f, -1.6f))
+
+            if (lower.contains("*inhale*")) {
+                beats.add(ExpressiveBeat(8, 0.26f, 0.14f, 0.20f, 0f, 0f, 0f, 0.34f, 0f, 0.35f, 0.12f, -2.0f))
             }
-            _avatarMorph.value = _avatarMorph.value.copy(jawOpen = 0f, mouthWide = 0f, lipRound = 0f)
+            if (lower.contains("*sigh*")) {
+                beats.add(ExpressiveBeat(18, 0.36f, 0.08f, 0.30f, 0f, 0f, 0.90f, 0.38f, 0f, -0.18f, 0.48f, -3.5f))
+            }
+            if (lower.contains("*chuckle*")) {
+                repeat(3) {
+                    beats.add(ExpressiveBeat(4, 0.46f, 0.52f, 0.08f, 0f, 0f, 1.18f + it * 0.04f, 0.22f, 0f, 0.42f, 0.62f, 2.8f))
+                    beats.add(ExpressiveBeat(3, 0.10f, 0.22f, 0f, 0.30f, 0f, 0f, 0.08f, 0f, 0.32f, 0.50f, 1.6f))
+                }
+            }
+            if (lower.contains("oooo")) {
+                beats.add(ExpressiveBeat(22, 0.12f, 0.05f, 0.94f, 0f, 0f, 1.24f, 0.08f, 5.5f, 0.78f, 0.10f, 4.2f))
+            }
+            if (lower.contains("hmm")) {
+                beats.add(ExpressiveBeat(12, 0.04f, 0.06f, 0.10f, 0.88f, 0f, 0.96f, 0.06f, 0f, 0.36f, 0.44f, 3.2f))
+            }
+            if (lower.contains("ugh")) {
+                beats.add(ExpressiveBeat(14, 0.58f, 0.08f, 0.24f, 0f, 0f, 0.78f, 0.20f, 0f, -0.68f, 0.54f, -3.8f))
+            }
+
+            // Clean text into coarticulated phoneme viseme beats
+            val clean = lower.replace(Regex("\\*[^*]+\\*"), " ")
+            for (ch in clean) {
+                when (ch) {
+                    'a' -> beats.add(ExpressiveBeat(4, 0.88f, 0.10f, 0.08f, 0f, 0f, 1.04f, 0.04f, 0f, 0.22f, 0.18f, 1.2f))
+                    'e', 'i', 'y' -> beats.add(ExpressiveBeat(4, 0.18f, 0.88f, 0.06f, 0f, 0f, 1.12f, 0.03f, 0f, 0.32f, 0.26f, 2.0f))
+                    'o', 'u', 'w' -> beats.add(ExpressiveBeat(5, 0.16f, 0.05f, 0.90f, 0f, 0f, 0.96f, 0.05f, 0f, 0.30f, 0.16f, -1.8f))
+                    'm', 'b', 'p' -> beats.add(ExpressiveBeat(3, 0f, 0f, 0f, 0.95f, 0f, 0.92f, 0.02f, 0f, 0.10f, 0.22f, 0.4f))
+                    'f', 'v' -> beats.add(ExpressiveBeat(3, 0.06f, 0.14f, 0f, 0.12f, 0.92f, 0.98f, 0.24f, 0f, 0.12f, 0.24f, -0.8f))
+                    ',' -> beats.add(ExpressiveBeat(6, 0f, 0f, 0f, 0.20f, 0f, 0f, 0.02f, 0f, 0.15f, 0.20f, 0.5f))
+                    '.', '!', '?' -> beats.add(ExpressiveBeat(10, 0f, 0f, 0f, 0.12f, 0f, 0f, 0.02f, 0f, 0.20f, 0.24f, 0f))
+                }
+                if (beats.size >= 52) break
+            }
+
+            val baseBrow = (s.curiosityIntrigue * 0.45f + s.joyPlayfulness * 0.25f - s.aggressionHeat * 0.55f - s.sarcasmSass * 0.20f).coerceIn(-1f, 1f)
+            val baseSquint = (s.flirtTease * 0.32f + s.banterMischief * 0.20f + s.breathinessIntimacy * 0.18f).coerceIn(0f, 0.72f)
+            val speedScale = (1f / dynamicSpeed).coerceIn(0.75f, 1.35f)
+            var phase = 0.0
+            var noiseSeed = 0x13579BDFu
+            var chunkIndex = 0
+            var ah = 0f; var ee = 0f; var oo = 0f; var mbp = 0f; var fv = 0f
+            var br = baseBrow; var sq = baseSquint; var tl = 0f
+
+            for (beat in beats) {
+                val nChunks = max(2, (beat.chunks * speedScale).toInt())
+                for (k in 0 until nChunks) {
+                    if (interrupted) break
+                    val u = k.toFloat() / max(1, nChunks - 1)
+                    val env = sin(u * PI.toFloat()).coerceIn(0.15f, 1f)
+                    val vib = if (beat.vibratoHz > 0f) 1f + 0.007f * sin(2f * PI.toFloat() * beat.vibratoHz * (chunkIndex * 0.016f)) else 1f
+                    val glide = if (beat.brow < -0.15f && beat.breathNoise > 0.30f) 1f - 0.36f * u else 1f
+                    val f0 = basePitch * beat.pitchMul * vib * glide
+                    val pcm = ShortArray(chunk) { i ->
+                        noiseSeed = noiseSeed * 1664525u + 1013904223u
+                        val n = ((noiseSeed shr 9).toInt() / 4194304f) - 1f
+                        var sVal = 0f
+                        if (beat.pitchMul > 0f) {
+                            phase += (2.0 * PI * f0) / rate
+                            val glottal = (0.58 * sin(phase) + 0.26 * sin(2.0 * phase) + 0.10 * sin(3.0 * phase)).toFloat()
+                            sVal += glottal * env * 0.24f
+                        }
+                        sVal += n * (beat.breathNoise + s.breathinessIntimacy * 0.09f) * env * 0.18f
+                        // Gentle tanh studio warmth limiter
+                        val warmed = (sVal * 1.18f) / (1f + abs(sVal * 0.6f))
+                        (warmed * 32767f).toInt().coerceIn(-32767, 32767).toShort()
+                    }
+                    // Coarticulation smoothing between consecutive visemes
+                    ah += (beat.ah * env - ah) * 0.48f
+                    ee += (beat.ee * env - ee) * 0.48f
+                    oo += (beat.oo * env - oo) * 0.48f
+                    mbp += (beat.mbp * env - mbp) * 0.56f
+                    fv += (beat.fv * env - fv) * 0.52f
+                    val tBrow = (baseBrow * 0.45f + beat.brow * 0.55f).coerceIn(-1f, 1f)
+                    val tSquint = max(baseSquint * 0.6f, beat.squint).coerceIn(0f, 1f)
+                    val tTilt = (beat.tilt * 0.85f + sin(chunkIndex * 0.12f) * 1.1f).coerceIn(-6f, 6f)
+                    br += (tBrow - br) * 0.30f
+                    sq += (tSquint - sq) * 0.30f
+                    tl += (tTilt - tl) * 0.22f
+
+                    _avatarMorph.value = AvatarMorph(
+                        visemeAh = ah.coerceIn(0f, 1f),
+                        visemeEe = ee.coerceIn(0f, 1f),
+                        visemeOo = oo.coerceIn(0f, 1f),
+                        visemeMbp = mbp.coerceIn(0f, 1f),
+                        visemeFv = fv.coerceIn(0f, 1f),
+                        browTilt = br.coerceIn(-1f, 1f),
+                        eyeSquint = sq.coerceIn(0f, 1f),
+                        headTiltDeg = tl.coerceIn(-6f, 6f),
+                        eyeGlow = (0.62f + 0.34f * env).coerceIn(0.30f, 1f)
+                    )
+                    _ttsPcmEvents.tryEmit(pcm to rate)
+                    chunkIndex++
+                    delay(16)
+                }
+                if (interrupted) break
+            }
+            _avatarMorph.value = _avatarMorph.value.copy(
+                visemeAh = 0f,
+                visemeEe = 0f,
+                visemeOo = 0f,
+                visemeMbp = 0f,
+                visemeFv = 0f
+            )
         }
     }
 
     fun voiceStopSpeaking() {
-        _avatarMorph.value = _avatarMorph.value.copy(jawOpen = 0f, mouthWide = 0f, lipRound = 0f)
+        interrupted = true
+        _avatarMorph.value = _avatarMorph.value.copy(
+            visemeAh = 0f,
+            visemeEe = 0f,
+            visemeOo = 0f,
+            visemeMbp = 0f,
+            visemeFv = 0f
+        )
     }
 
     fun avatarSetMode(mode: AvatarDisplayMode) {

@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -60,8 +61,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -450,13 +453,22 @@ fun IzanamiAvatarCanvas(
     } else null
 
     var keyedBitmap by remember(effectiveMode, activeCustomSkin?.id) { mutableStateOf<ImageBitmap?>(null) }
-    val smoothJaw by animateFloatAsState(targetValue = morph.jawOpen, animationSpec = spring(stiffness = 650f), label = "jaw")
+    val morphSpring = remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f) }
+    val smoothAh by animateFloatAsState(targetValue = morph.visemeAh, animationSpec = morphSpring, label = "v_ah")
+    val smoothEe by animateFloatAsState(targetValue = morph.visemeEe, animationSpec = morphSpring, label = "v_ee")
+    val smoothOo by animateFloatAsState(targetValue = morph.visemeOo, animationSpec = morphSpring, label = "v_oo")
+    val smoothMbp by animateFloatAsState(targetValue = morph.visemeMbp, animationSpec = morphSpring, label = "v_mbp")
+    val smoothFv by animateFloatAsState(targetValue = morph.visemeFv, animationSpec = morphSpring, label = "v_fv")
+    val smoothBrow by animateFloatAsState(targetValue = morph.browTilt, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f), label = "brow")
+    val smoothSquint by animateFloatAsState(targetValue = morph.eyeSquint, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f), label = "squint")
+    val smoothTilt by animateFloatAsState(targetValue = morph.headTiltDeg, animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 190f), label = "tilt")
     val smoothGlow by animateFloatAsState(targetValue = morph.eyeGlow, animationSpec = spring(stiffness = 400f), label = "glow")
+    val mouthEnergy = maxOf(smoothAh, smoothEe, smoothOo, smoothMbp, smoothFv)
 
     val streamingSpeech by NativeIzanamiBridge.streamingSpeech.collectAsStateWithLifecycle()
     val telemetry by NativeIzanamiBridge.telemetry.collectAsStateWithLifecycle()
     val isTalking = isTalkingOverride ?: (
-        smoothJaw > 0.05f ||
+        mouthEnergy > 0.05f ||
             streamingSpeech.isNotBlank() ||
             telemetry.state == AgentVisualState.THINKING ||
             telemetry.state == AgentVisualState.ACTING
@@ -471,7 +483,10 @@ fun IzanamiAvatarCanvas(
         }
     }
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier.graphicsLayer { rotationZ = if (mode == AvatarDisplayMode.ORB) smoothTilt * 0.65f else smoothTilt },
+        contentAlignment = Alignment.Center
+    ) {
         if (mode == AvatarDisplayMode.ORB) {
             // Orb mode renders the bust portrait inside a true circular pulsating neon ring: green glow when talking, red when idle
             val infiniteTransition = rememberInfiniteTransition(label = "orb_neon_pulse")
@@ -490,7 +505,7 @@ fun IzanamiAvatarCanvas(
             val baseColor = if (isTalking) IzanamiPalette.Emerald else IzanamiPalette.Crimson
             val tubeColor = if (isTalking) Color(0xFFB9FFD8) else Color(0xFFFF8A9D)
             val glowStrength = if (isTalking) {
-                0.50f + pulse * 0.45f + (smoothJaw * 0.25f)
+                0.50f + pulse * 0.45f + (mouthEnergy * 0.25f)
             } else {
                 0.28f + pulse * 0.22f
             }.coerceIn(0f, 1f)
@@ -589,39 +604,114 @@ fun IzanamiAvatarCanvas(
                         }
                     }
 
-                    // Emerald eye pulse on visible right eye anchor
+                    // Emerald eye pulse + eyelid squint/blink + brow acting on eye anchors
+                    val eyeScale = if (mode == AvatarDisplayMode.BUST) 0.09f else 0.045f
+                    val eyeRadius = drawW * eyeScale * (1.0f + (if (smoothSquint < 0.08f && smoothBrow > 0.35f) 0.14f else 0f))
                     val rx = offX + anchors.rightEyeX * drawW
                     val ry = offY + anchors.rightEyeY * drawH
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                IzanamiPalette.Emerald.copy(alpha = smoothGlow * 0.48f),
+                                IzanamiPalette.Emerald.copy(alpha = smoothGlow * (0.50f * (1f - smoothSquint * 0.45f))),
                                 Color.Transparent
                             ),
                             center = Offset(rx, ry),
-                            radius = drawW * (if (mode == AvatarDisplayMode.BUST) 0.09f else 0.045f)
+                            radius = eyeRadius
                         ),
-                        radius = drawW * (if (mode == AvatarDisplayMode.BUST) 0.09f else 0.045f),
+                        radius = eyeRadius,
                         center = Offset(rx, ry)
                     )
+                    if (smoothSquint > 0.12f) {
+                        val lidW = eyeRadius * 1.15f
+                        val lidH = eyeRadius * (0.14f + smoothSquint * 0.58f)
+                        drawOval(
+                            color = Color(0xFF0A0D14).copy(alpha = (smoothSquint * 0.85f).coerceIn(0f, 0.92f)),
+                            topLeft = Offset(rx - lidW / 2f, ry - lidH / 2f),
+                            size = Size(lidW, lidH)
+                        )
+                    }
+                    // Expressive brow arc (raises when intrigued/playful, furrows when fierce/sassy)
+                    val browY = ry - eyeRadius * (0.72f + smoothBrow * 0.24f)
+                    val browTiltPx = eyeRadius * 0.26f * (-smoothBrow)
+                    val browPath = Path().apply {
+                        moveTo(rx - eyeRadius * 0.52f, browY + browTiltPx)
+                        quadraticTo(rx, browY - eyeRadius * (0.10f + maxOf(0f, smoothBrow) * 0.18f), rx + eyeRadius * 0.52f, browY - browTiltPx * 0.7f)
+                    }
+                    drawPath(
+                        path = browPath,
+                        color = IzanamiPalette.Emerald.copy(alpha = 0.26f + kotlin.math.abs(smoothBrow) * 0.40f),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    )
 
-                    // Lip-sync vowel mouth aperture when speaking
-                    if (smoothJaw > 0.04f) {
+                    // 5-viseme coarticulated mouth shape: ah, ee, oo, mbp, fv
+                    if (mouthEnergy > 0.04f) {
                         val mx = offX + anchors.mouthCenterX * drawW
                         val my = offY + anchors.mouthCenterY * drawH
-                        val mw = drawW * anchors.mouthWidthRatio * (0.75f + morph.mouthWide * 0.55f - morph.lipRound * 0.28f)
-                        val mh = drawH * (if (mode == AvatarDisplayMode.BUST) 0.032f else 0.012f) * (0.25f + smoothJaw * 1.15f)
-                        drawOval(
-                            color = Color(0xCC24070E),
-                            topLeft = Offset(mx - mw / 2f, my - mh / 2f),
-                            size = Size(mw, mh)
-                        )
-                        drawOval(
-                            color = IzanamiPalette.Crimson.copy(alpha = 0.55f),
-                            topLeft = Offset(mx - mw / 2f, my - mh / 2f),
-                            size = Size(mw, mh),
-                            style = Stroke(width = 1.2.dp.toPx())
-                        )
+                        val baseW = drawW * anchors.mouthWidthRatio
+                        val baseH = drawH * (if (mode == AvatarDisplayMode.BUST) 0.036f else 0.014f)
+
+                        if (smoothMbp > maxOf(smoothAh, smoothEe, smoothOo, smoothFv) && smoothMbp > 0.22f) {
+                            // Closed pressed lips (M / B / P)
+                            val lineW = baseW * (0.82f + 0.18f * (1f - smoothMbp))
+                            drawLine(
+                                color = Color(0xE02A0A14),
+                                start = Offset(mx - lineW / 2f, my),
+                                end = Offset(mx + lineW / 2f, my),
+                                strokeWidth = (2.0f + smoothMbp * 1.4f).dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        } else if (smoothFv > maxOf(smoothAh, smoothEe, smoothOo) && smoothFv > 0.18f) {
+                            // Lower-lip tuck (F / V)
+                            val fvW = baseW * 0.88f
+                            val fvH = baseH * (0.34f + smoothFv * 0.28f)
+                            drawOval(
+                                color = Color(0xCC280812),
+                                topLeft = Offset(mx - fvW / 2f, my - fvH / 2f),
+                                size = Size(fvW, fvH)
+                            )
+                            drawLine(
+                                color = Color(0xFFEAE2E8).copy(alpha = (smoothFv * 0.65f).coerceIn(0f, 0.72f)),
+                                start = Offset(mx - fvW * 0.28f, my - fvH * 0.10f),
+                                end = Offset(mx + fvW * 0.28f, my - fvH * 0.10f),
+                                strokeWidth = 1.4.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                        } else {
+                            // Coarticulated vowel blend (AH tall oval / EE wide spread / OO pursed round)
+                            val mw = baseW * (
+                                0.72f +
+                                    smoothEe * 0.66f +
+                                    smoothAh * 0.16f -
+                                    smoothOo * 0.42f
+                                ).coerceIn(0.42f, 1.45f)
+                            val mh = baseH * (
+                                0.22f +
+                                    smoothAh * 1.28f +
+                                    smoothOo * 0.78f +
+                                    smoothEe * 0.34f
+                                ).coerceIn(0.20f, 1.55f)
+                            drawOval(
+                                color = Color(0xD424070E),
+                                topLeft = Offset(mx - mw / 2f, my - mh / 2f),
+                                size = Size(mw, mh)
+                            )
+                            if (smoothEe > 0.32f && mh > 3.dp.toPx()) {
+                                // Subtle tooth glint for wide "ee" / smirk smiles
+                                drawLine(
+                                    color = Color(0xCCF2ECF0).copy(alpha = (smoothEe * 0.42f).coerceIn(0f, 0.46f)),
+                                    start = Offset(mx - mw * 0.30f, my - mh * 0.18f),
+                                    end = Offset(mx + mw * 0.30f, my - mh * 0.18f),
+                                    strokeWidth = 1.2.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                            drawOval(
+                                color = IzanamiPalette.Crimson.copy(alpha = 0.58f),
+                                topLeft = Offset(mx - mw / 2f, my - mh / 2f),
+                                size = Size(mw, mh),
+                                style = Stroke(width = 1.2.dp.toPx())
+                            )
+                        }
                     }
                 }
                 }

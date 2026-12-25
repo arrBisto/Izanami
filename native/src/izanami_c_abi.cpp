@@ -192,6 +192,7 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
 
     izanami::configure_vulkan_shader_cache((g_rt->workspace_dir + "/vk_cache").c_str());
     g_rt->arenas.init(g_rt->workspace_dir);
+    g_rt->soul.init(g_rt->workspace_dir);
     g_rt->gotchas.load_from_arena();
     g_rt->blackbox.init(g_rt->workspace_dir, &g_rt->arenas);
     g_rt->blackbox.set_page0_snapshot(g_rt->page0_markdown);
@@ -241,6 +242,7 @@ void izanami_shutdown(void) {
     g_rt->voice.stop_speaking();
     g_rt->brain_local.unload_model();
     g_rt->vault.lock();
+    g_rt->soul.shutdown();
     g_rt->arenas.shutdown();
     g_rt.reset();
 }

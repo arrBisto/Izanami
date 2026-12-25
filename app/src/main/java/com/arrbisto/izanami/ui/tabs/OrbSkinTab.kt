@@ -103,7 +103,7 @@ fun OrbSkinTab(
 
     val isLiveTalking = previewTalking ||
         speech.isNotBlank() ||
-        morph.jawOpen > 0.05f ||
+        morph.mouthEnergy > 0.05f ||
         telemetry.state == AgentVisualState.THINKING ||
         telemetry.state == AgentVisualState.ACTING
 
@@ -234,7 +234,15 @@ fun OrbSkinTab(
                         ) {
                             IzanamiAvatarCanvas(
                                 mode = mode,
-                                morph = if (previewTalking) morph.copy(jawOpen = 0.48f, eyeGlow = 0.95f) else morph,
+                                morph = if (previewTalking) {
+                                    morph.copy(
+                                        visemeAh = 0.42f,
+                                        visemeEe = 0.25f,
+                                        browTilt = 0.22f,
+                                        headTiltDeg = 2.4f,
+                                        eyeGlow = 0.95f
+                                    )
+                                } else morph,
                                 anchors = anchors,
                                 isTalkingOverride = isLiveTalking,
                                 modifier = Modifier.fillMaxSize()

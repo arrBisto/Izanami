@@ -81,7 +81,7 @@ fun BlueprintTab(
                     Text("Active Soul Telemetry Line", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Magenta)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "[SOUL: val=${"%.2f".format(soul.valence)}, edge=${"%.2f".format(soul.edge)}, humor=${"%.2f".format(soul.humor)}, heat=${"%.2f".format(soul.intensity)}, uncensored=${if (soul.uncensoredEnabled) 1 else 0}]",
+                        soul.formatSlot2Telemetry(),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

@@ -69,10 +69,16 @@ typedef struct {
 } agent_action_pod_t;
 
 typedef struct {
-    float valence; // -1.0 (sad/melancholic) .. +1.0 (happy/playful)
-    float edge;    // -1.0 (warm/flirty) .. +1.0 (sarcastic/sassy)
-    float humor;   // -1.0 (dry wit) .. +1.0 (dark/dirty banter)
-    float intensity; // -1.0 (calm/analytical) .. +1.0 (aggressive/uncensored)
+    float joy_playfulness;      // -1.0 (somber/melancholic) .. +1.0 (bubbly/playful)
+    float warmth_affection;     // -1.0 (cold/detached)      .. +1.0 (warm/caring)
+    float flirt_tease;          //  0.0 (neutral)            .. +1.0 (flirty/teasing)
+    float sarcasm_sass;         //  0.0 (earnest)            .. +1.0 (sharp/sarcastic/sassy)
+    float banter_mischief;      //  0.0 (straight-laced)     .. +1.0 (witty banter/mischievous)
+    float dark_dirty_humor;     //  0.0 (clean)              .. +1.0 (dark/dirty jokes)
+    float aggression_heat;      // -1.0 (calm/zen)           .. +1.0 (fierce/aggressive/cussing)
+    float curiosity_intrigue;   //  0.0 (unbothered)         .. +1.0 (intrigued/"Oooo..." fascinated)
+    float confidence_dominance; // -1.0 (shy/hesitant)       .. +1.0 (bold/commanding)
+    float breathiness_intimacy; //  0.0 (crisp projection)   .. +1.0 (soft/breathy/close-mic)
     bool uncensored_enabled;
     bool mirror_user_energy;
 } soul_vector_pod_t;
@@ -94,11 +100,15 @@ typedef struct {
 } memory_record_pod_t;
 
 typedef struct {
-    float jaw_open;    // 0.0 .. 1.0 (RMS vocal amplitude)
-    float mouth_wide;  // 0.0 .. 1.0 (high-frequency formant / "ee"/"ae" spread)
-    float lip_round;   // 0.0 .. 1.0 (low-frequency formant / "oo"/"oh" rounding)
-    float brow_tilt;   // -1.0 (furrowed/intense) .. +1.0 (raised/playful)
-    float eye_glow;    // 0.2 (idle) .. 1.0 (speaking/thinking pulse)
+    float viseme_ah;     // 0.0 .. 1.0 (open jaw: "ah", "aa")
+    float viseme_ee;     // 0.0 .. 1.0 (wide spread: "ee", "ih", "ay")
+    float viseme_oo;     // 0.0 .. 1.0 (pursed round: "oo", "oh", "w")
+    float viseme_mbp;    // 0.0 .. 1.0 (closed pressed lips: "m", "b", "p")
+    float viseme_fv;     // 0.0 .. 1.0 (lower lip tuck: "f", "v")
+    float brow_tilt;     // -1.0 (fierce/furrowed) .. +1.0 (playful/intrigued raised)
+    float eye_squint;    //  0.0 (wide open)       .. +1.0 (smirk/laugh/sultry squint)
+    float head_tilt_deg; // -6.0 .. +6.0 degrees organic speech sway
+    float eye_glow;      //  0.3 .. 1.0 reactive emerald pulse
 } avatar_morph_pod_t;
 
 typedef struct {

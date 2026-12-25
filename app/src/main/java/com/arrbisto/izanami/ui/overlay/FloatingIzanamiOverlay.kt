@@ -2,9 +2,12 @@ package com.arrbisto.izanami.ui.overlay
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -69,10 +73,16 @@ fun FloatingIzanamiOverlay(
 
         val isTalking = pttActive ||
             speech.isNotBlank() ||
-            morph.jawOpen > 0.05f ||
+            morph.mouthEnergy > 0.05f ||
             telemetry.state == AgentVisualState.LISTENING ||
             telemetry.state == AgentVisualState.THINKING ||
             telemetry.state == AgentVisualState.ACTING
+
+        val smoothTilt by animateFloatAsState(
+            targetValue = morph.headTiltDeg,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 190f),
+            label = "overlay_head_tilt"
+        )
 
         val bubbleText = when {
             pttActive -> "Listening... release when done."
@@ -113,6 +123,7 @@ fun FloatingIzanamiOverlay(
             Box(
                 modifier = Modifier
                     .size(width = boxWidth, height = boxHeight)
+                    .graphicsLayer { rotationZ = if (mode == AvatarDisplayMode.ORB) smoothTilt * 0.55f else smoothTilt }
                     .pointerInput(voiceCfg.pressToTalkEnabled, voiceCfg.orbGestureMode, voiceCfg.holdToTalkDelayMs) {
                         val slop = viewConfiguration.touchSlop
                         awaitPointerEventScope {

@@ -140,7 +140,7 @@ fun FrostedLauncherScreen(
     val anchors = NativeIzanamiBridge.avatarGetAnchors(avatarMode)
 
     val isTalking = speech.isNotBlank() ||
-        morph.jawOpen > 0.05f ||
+        morph.mouthEnergy > 0.05f ||
         telemetry.state == AgentVisualState.THINKING ||
         telemetry.state == AgentVisualState.ACTING
 
