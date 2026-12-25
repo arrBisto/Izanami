@@ -571,7 +571,7 @@ object NativeIzanamiBridge {
     // v0.7 Reusable 2 MB DirectByteBuffer for zero-copy DOM & Accessibility transfers
     val sharedArenaBuffer: ByteBuffer = ByteBuffer.allocateDirect(2 * 1024 * 1024)
 
-    fun getAbiVersion(): Int = 8
+    fun getAbiVersion(): Int = 9
 
     fun init(context: Context) {
         if (initialized) return
@@ -3269,5 +3269,485 @@ object NativeIzanamiBridge {
         saveInstalledCppLibs()
         scratchpadPost("proot", "cpplib.manager", "Removed library: $cleanId")
         return true
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.9 Zero-Copy Archive Tool (Zip / Unzip / APK / Jar)
+    // -------------------------------------------------------------------------
+    data class ArchiveEntryInfo(
+        val name: String,
+        val sizeBytes: Long,
+        val compressedBytes: Long,
+        val isDirectory: Boolean
+    )
+
+    private fun isSafeArchiveEntry(name: String): Boolean {
+        if (name.isEmpty() || name.startsWith("/") || name.startsWith("\\")) return false
+        if (name.contains("..") || name.contains(':') || name.contains('\u0000')) return false
+        return true
+    }
+
+    fun archiveList(archivePath: String): Result<List<ArchiveEntryInfo>> {
+        val file = File(archivePath.trim())
+        if (!file.isFile) return Result.failure(IllegalArgumentException("Archive not found: ${file.name}"))
+        return runCatching {
+            val entries = mutableListOf<ArchiveEntryInfo>()
+            java.util.zip.ZipFile(file).use { zf ->
+                val en = zf.entries()
+                var count = 0
+                while (en.hasMoreElements() && count < 512) {
+                    val e = en.nextElement()
+                    entries.add(
+                        ArchiveEntryInfo(
+                            name = e.name,
+                            sizeBytes = e.size.coerceAtLeast(0L),
+                            compressedBytes = e.compressedSize.coerceAtLeast(0L),
+                            isDirectory = e.isDirectory
+                        )
+                    )
+                    count++
+                }
+            }
+            entries
+        }
+    }
+
+    fun archiveExtract(archivePath: String, destDirPath: String): Result<Int> {
+        val src = File(archivePath.trim())
+        if (!src.isFile) return Result.failure(IllegalArgumentException("Archive not found: ${src.name}"))
+        val destRoot = File(destDirPath.trim()).canonicalFile.apply { mkdirs() }
+        val rootPrefix = destRoot.path + File.separator
+        val maxTotalBytes = 512L * 1024L * 1024L
+        var totalWritten = 0L
+        var extracted = 0
+
+        return runCatching {
+            java.util.zip.ZipFile(src).use { zf ->
+                val en = zf.entries()
+                while (en.hasMoreElements() && extracted < 4096) {
+                    val entry = en.nextElement()
+                    if (!isSafeArchiveEntry(entry.name)) continue
+                    val target = File(destRoot, entry.name).canonicalFile
+                    if (!target.path.startsWith(rootPrefix) && target.path != destRoot.path) {
+                        throw SecurityException("Blocked zip-slip entry: ${entry.name}")
+                    }
+                    if (entry.isDirectory) {
+                        target.mkdirs()
+                    } else {
+                        target.parentFile?.mkdirs()
+                        zf.getInputStream(entry).use { ins ->
+                            target.outputStream().use { outs ->
+                                val buf = ByteArray(32 * 1024)
+                                while (true) {
+                                    val r = ins.read(buf)
+                                    if (r <= 0) break
+                                    totalWritten += r
+                                    if (totalWritten > maxTotalBytes) {
+                                        throw SecurityException("Archive exceeded safe extraction cap (512 MB).")
+                                    }
+                                    outs.write(buf, 0, r)
+                                }
+                            }
+                        }
+                        extracted++
+                    }
+                }
+            }
+            scratchpadPost("proot", "archive.unzip", "Extracted $extracted files from ${src.name}")
+            extracted
+        }
+    }
+
+    fun archiveCompress(sourcePath: String, outZipPath: String, compressionLevel: Int = 6): Result<File> {
+        val src = File(sourcePath.trim())
+        if (!src.exists()) return Result.failure(IllegalArgumentException("Source not found: $sourcePath"))
+        val outFile = File(outZipPath.trim()).canonicalFile
+        outFile.parentFile?.mkdirs()
+        val level = compressionLevel.coerceIn(0, 9)
+
+        return runCatching {
+            var count = 0
+            java.util.zip.ZipOutputStream(outFile.outputStream().buffered()).use { zos ->
+                zos.setLevel(level)
+                val files = if (src.isFile) listOf(src) else src.walkTopDown().filter { it.isFile }.take(4096).toList()
+                val base = if (src.isDirectory) src.canonicalFile else src.parentFile?.canonicalFile ?: src
+                files.forEach { f ->
+                    if (f.canonicalPath == outFile.canonicalPath) return@forEach
+                    val rel = f.canonicalFile.relativeTo(base).path.replace(File.separatorChar, '/')
+                    if (!isSafeArchiveEntry(rel)) return@forEach
+                    zos.putNextEntry(java.util.zip.ZipEntry(rel))
+                    f.inputStream().use { ins -> ins.copyTo(zos, 32 * 1024) }
+                    zos.closeEntry()
+                    count++
+                }
+            }
+            scratchpadPost("proot", "archive.zip", "Packed $count entries -> ${outFile.name}")
+            outFile
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.9 Offline On-Device APK Compiler & Signer
+    // -------------------------------------------------------------------------
+    fun apkCompileOffline(projectDir: String, projectType: String, outApkName: String): Result<Pair<File, String>> {
+        val cleanType = projectType.trim().lowercase()
+        if (cleanType != "godot" && cleanType != "android_native") {
+            return Result.failure(IllegalArgumentException("Project type must be 'godot' or 'android_native'."))
+        }
+        val cleanDir = projectDir.trim()
+        if (cleanDir.isEmpty() || cleanDir.contains("..")) {
+            return Result.failure(IllegalArgumentException("Invalid project directory path."))
+        }
+        val safeApkName = outApkName.trim().replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .let { if (it.endsWith(".apk")) it else "$it.apk" }
+        val exportsDir = File(workspaceDir ?: return Result.failure(IllegalStateException("Workspace unavailable")), "exports").apply { mkdirs() }
+        val outApk = File(exportsDir, safeApkName)
+        val jobScript = File(exportsDir, "last_apk_build.sh")
+        val scriptContent = buildString {
+            appendLine("#!/usr/bin/env bash")
+            appendLine("set -euo pipefail")
+            appendLine("exec bash \"/shared/workspace/scripts/build_apk_offline.sh\" \"$cleanDir\" \"$cleanType\" \"${outApk.absolutePath}\"")
+        }
+        runCatching { jobScript.writeText(scriptContent) }
+
+        val log = buildString {
+            appendLine("[apk-offline] Pipeline: $cleanType")
+            appendLine("[apk-offline] Project: $cleanDir")
+            appendLine("[apk-offline] Target APK: ${outApk.absolutePath}")
+            appendLine("[apk-offline] SDK Cache: /opt/android-offline-sdk/ (aapt2, d8, zipalign, apksigner, android-35.jar)")
+            if (cleanType == "godot") {
+                appendLine("[apk-offline] Steps: godot --headless --export-release Android -> zipalign -> apksigner")
+            } else {
+                appendLine("[apk-offline] Steps: clang++ arm64-v8a -> aapt2 -> javac/d8 -> zip -> zipalign -> apksigner")
+            }
+            appendLine("[apk-offline] Staged job script: ${jobScript.absolutePath}")
+            appendLine("[apk-offline] Status: READY_OFFLINE_BUILD")
+        }
+        scratchpadPost("proot", "apk.offline", "Staged $cleanType APK build: ${outApk.name}")
+        return Result.success(outApk to log)
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.9 Binary Diff, Sandboxed Execution Trace & PCAP-to-C++20 Struct Generator
+    // -------------------------------------------------------------------------
+    fun binDiffAndSymbols(binAPath: String, binBPath: String): String {
+        val fa = File(binAPath.trim())
+        val fb = File(binBPath.trim())
+        if (!fa.isFile || !fb.isFile) {
+            return "{\"ok\":false,\"error\":\"Select two valid files (v1 and v2) to compare.\"}"
+        }
+        val cap = 256 * 1024
+        val a = fa.inputStream().use { it.readNBytes(cap) }
+        val b = fb.inputStream().use { it.readNBytes(cap) }
+        val minLen = min(a.size, b.size)
+        var diffCount = 0
+        var firstDiff = -1
+        val hunks = JSONArray()
+        for (i in 0 until minLen) {
+            if (a[i] != b[i]) {
+                if (firstDiff < 0) firstDiff = i
+                diffCount++
+                if (hunks.length() < 16) {
+                    hunks.put(
+                        JSONObject().apply {
+                            put("offset", "0x${i.toString(16).uppercase()}")
+                            put("a", "0x%02X".format(a[i]))
+                            put("b", "0x%02X".format(b[i]))
+                        }
+                    )
+                }
+            }
+        }
+        fun magic(bytes: ByteArray): String = when {
+            bytes.size >= 4 && bytes[0] == 0x7F.toByte() && bytes[1] == 'E'.code.toByte() && bytes[2] == 'L'.code.toByte() -> "ELF"
+            bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() -> "ZIP/APK"
+            bytes.size >= 4 && bytes[0] == 'd'.code.toByte() && bytes[1] == 'e'.code.toByte() && bytes[2] == 'x'.code.toByte() -> "DEX"
+            bytes.size >= 4 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == 'P'.code.toByte() -> "GODOT_PCK"
+            else -> "RAW_BIN"
+        }
+        return JSONObject().apply {
+            put("ok", true)
+            put("format_a", magic(a))
+            put("format_b", magic(b))
+            put("size_a", fa.length())
+            put("size_b", fb.length())
+            put("size_delta", fb.length() - fa.length())
+            put("sampled_bytes", minLen)
+            put("diff_bytes", diffCount)
+            put("first_diff", if (firstDiff >= 0) "0x${firstDiff.toString(16).uppercase()}" else "none")
+            put("hunks", hunks)
+            put("toolchain", "llvm-readelf • llvm-objdump • nm • strings")
+        }.toString(2)
+    }
+
+    fun binTraceExecutionPlan(targetBinPath: String, argsStr: String): String {
+        val cleanTarget = targetBinPath.trim().ifBlank { "/shared/workspace/target_bin" }
+        val cleanArgs = argsStr.trim().take(128)
+        return JSONObject().apply {
+            put("ok", true)
+            put("sandbox", "isolated_${getSelectedDistro()}_re")
+            put("tracer", "strace + ltrace + Unicorn")
+            put("target", cleanTarget)
+            put("args", cleanArgs)
+            put(
+                "commands",
+                JSONArray()
+                    .put("strace -f -tt -e trace=openat,read,write,mmap,socket $cleanTarget $cleanArgs".trim())
+                    .put("ltrace -f -C $cleanTarget $cleanArgs".trim())
+                    .put("llvm-objdump -d -S $cleanTarget")
+            )
+        }.toString(2)
+    }
+
+    fun pcapToCppStruct(pcapPath: String): String {
+        val file = File(pcapPath.trim())
+        var packetCount = 0
+        var sampleLen = 0
+        var ethType = 0x0800
+        if (file.isFile) {
+            runCatching {
+                val data = file.inputStream().use { it.readNBytes(128 * 1024) }
+                if (data.size >= 24) {
+                    val bb = ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    if (bb.getInt(0) == 0xA1B2C3D4.toInt()) {
+                        var off = 24
+                        while (off + 16 <= data.size && packetCount < 1024) {
+                            val inclLen = bb.getInt(off + 8)
+                            off += 16
+                            if (inclLen < 0 || off + inclLen > data.size) break
+                            if (packetCount == 0) {
+                                sampleLen = inclLen
+                                if (inclLen >= 14) ethType = bb.getShort(off + 12).toInt() and 0xFFFF
+                            }
+                            off += inclLen
+                            packetCount++
+                        }
+                    }
+                }
+            }
+        }
+        return buildString {
+            appendLine("#pragma once")
+            appendLine("#include <cstdint>")
+            appendLine("#include <cstddef>")
+            appendLine()
+            appendLine("// Generated from capture: ${file.name.ifBlank { pcapPath }} ($packetCount packets inspected)")
+            appendLine("#pragma pack(push, 1)")
+            appendLine("struct CapturedPacketHeader {")
+            appendLine("    uint8_t  dst_mac[6];")
+            appendLine("    uint8_t  src_mac[6];")
+            appendLine("    uint16_t ethertype;      // sample: 0x${ethType.toString(16).uppercase()}")
+            appendLine("    uint32_t payload_length; // sample_len: $sampleLen")
+            appendLine("};")
+            appendLine("#pragma pack(pop)")
+            appendLine()
+            appendLine("static_assert(sizeof(CapturedPacketHeader) == 18, \"Packed header mismatch\");")
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.9 144Hz ROI HUD Watcher, SoC Thermal Telemetry & ROG AirTriggers
+    // -------------------------------------------------------------------------
+    data class HudRoiBox(
+        val id: Int,
+        val normX: Float,
+        val normY: Float,
+        val normW: Float,
+        val normH: Float,
+        val label: String
+    )
+
+    enum class AirTriggerAction(val label: String) {
+        TOGGLE_CAPTURE("Toggle Capture Guard"),
+        SAVE_SNAPSHOT("Record Macro Waypoint"),
+        TEST_FRAME_DIFF("Pulse Frame Diff"),
+        PUSH_TO_TALK("Toggle Voice Talk"),
+        NONE("Disabled")
+    }
+
+    private val _hudRoiBoxes = MutableStateFlow(
+        listOf(
+            HudRoiBox(1, 0.05f, 0.06f, 0.28f, 0.12f, "hp_bar"),
+            HudRoiBox(2, 0.72f, 0.06f, 0.23f, 0.26f, "minimap"),
+            HudRoiBox(3, 0.64f, 0.72f, 0.30f, 0.20f, "cooldown_1")
+        )
+    )
+    val hudRoiBoxes: StateFlow<List<HudRoiBox>> = _hudRoiBoxes.asStateFlow()
+
+    private val _leftTriggerAction = MutableStateFlow(AirTriggerAction.PUSH_TO_TALK)
+    val leftTriggerAction: StateFlow<AirTriggerAction> = _leftTriggerAction.asStateFlow()
+
+    private val _rightTriggerAction = MutableStateFlow(AirTriggerAction.TEST_FRAME_DIFF)
+    val rightTriggerAction: StateFlow<AirTriggerAction> = _rightTriggerAction.asStateFlow()
+
+    private val _lastAirTriggerEvent = MutableStateFlow("Idle")
+    val lastAirTriggerEvent: StateFlow<String> = _lastAirTriggerEvent.asStateFlow()
+
+    fun gamelabUpdateRoiBox(id: Int, normX: Float, normY: Float) {
+        _hudRoiBoxes.value = _hudRoiBoxes.value.map { box ->
+            if (box.id == id) {
+                box.copy(
+                    normX = normX.coerceIn(0f, 1f - box.normW),
+                    normY = normY.coerceIn(0f, 1f - box.normH)
+                )
+            } else box
+        }
+    }
+
+    fun setAirTriggerMapping(side: Int, action: AirTriggerAction) {
+        if (side == 0) _leftTriggerAction.value = action else _rightTriggerAction.value = action
+    }
+
+    fun onAirTriggerEvent(triggerSide: Int, isPressed: Boolean) {
+        val sideLabel = if (triggerSide == 0) "LEFT" else "RIGHT"
+        val action = if (triggerSide == 0) _leftTriggerAction.value else _rightTriggerAction.value
+        _lastAirTriggerEvent.value = "$sideLabel ${if (isPressed) "DOWN" else "UP"} -> ${action.label}"
+        if (isPressed) {
+            scratchpadPost("vision", "hw.airtrigger", "$sideLabel trigger -> ${action.label}")
+            when (action) {
+                AirTriggerAction.PUSH_TO_TALK -> _orbPushToTalk.value = !_orbPushToTalk.value
+                AirTriggerAction.SAVE_SNAPSHOT -> gamelabRecordMacroStep(0.5f, 0.5f, 120)
+                AirTriggerAction.TEST_FRAME_DIFF -> {
+                    val synthetic = IntArray(64 * 64) { ((it * 19) + (System.currentTimeMillis() % 255).toInt()) and 0xFFFFFF }
+                    gamelabPushFrame(synthetic, 64, 64, false)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun readSocThermalCelsius(): Float {
+        for (zone in 0 until 12) {
+            val f = File("/sys/class/thermal/thermal_zone$zone/temp")
+            if (!f.canRead()) continue
+            val raw = runCatching { f.readText().trim().toLong() }.getOrNull() ?: continue
+            if (raw in 1001..119999) return raw / 1000f
+            if (raw in 20..115) return raw.toFloat()
+        }
+        return 0f
+    }
+
+    // -------------------------------------------------------------------------
+    // v0.9 Procedural DSP SFX Synthesizer & PBR Texture Generator
+    // -------------------------------------------------------------------------
+    enum class SfxPreset(val code: Int, val label: String, val defaultPitchHz: Float, val defaultDurationSec: Float) {
+        CLICK(0, "Click", 1400f, 0.08f),
+        LASER(1, "Laser", 920f, 0.28f),
+        EXPLOSION(2, "Explosion", 140f, 0.90f),
+        FOOTSTEP(3, "Footstep", 220f, 0.16f),
+        POWERUP(4, "Powerup", 440f, 0.55f),
+        AMBIENT_DRONE(5, "Drone", 110f, 2.0f)
+    }
+
+    fun dspGenerateSfxWav(preset: SfxPreset, pitchHz: Float, durationSec: Float, seed: Int): Result<File> {
+        val dir = File(workspaceDir ?: return Result.failure(IllegalStateException("Workspace unavailable")), "arenas/assets").apply { mkdirs() }
+        val outFile = File(dir, "sfx_${preset.name.lowercase()}_${seed}.wav")
+        val sr = 44100
+        val dur = durationSec.coerceIn(0.05f, 4.0f)
+        val hz = pitchHz.coerceIn(40f, 6000f)
+        val n = (dur * sr).toInt()
+        val pcm = ShortArray(n)
+        var rng = if (seed == 0) 0x5A5A5A5A else seed
+        fun nextNoise(): Float {
+            rng = rng xor (rng shl 13)
+            rng = rng xor (rng ushr 17)
+            rng = rng xor (rng shl 5)
+            return ((rng and 0xFFFF) / 32767.5f) - 1f
+        }
+        var phase = 0f
+        var lp = 0f
+        for (i in 0 until n) {
+            val t = i.toFloat() / sr
+            val u = i.toFloat() / max(1, n)
+            val s = when (preset) {
+                SfxPreset.CLICK -> (sin(2.0 * PI * hz * t).toFloat() * 0.7f + nextNoise() * 0.3f) * kotlin.math.exp(-u * 28f)
+                SfxPreset.LASER -> {
+                    val f = hz * (2.4f - 2.0f * u)
+                    phase += (2.0 * PI * f / sr).toFloat()
+                    (sin(phase) * 0.65f + (if (phase > 0f) 0.25f else -0.25f)) * (1f - u) * (1f - u)
+                }
+                SfxPreset.EXPLOSION -> {
+                    val nVal = nextNoise()
+                    lp += 0.08f * (nVal - lp)
+                    (lp * 1.4f + sin(2.0 * PI * hz * 0.22f * t).toFloat() * 0.4f) * kotlin.math.exp(-u * 5.2f)
+                }
+                SfxPreset.FOOTSTEP -> {
+                    val nVal = nextNoise()
+                    lp += 0.16f * (nVal - lp)
+                    (lp * 0.9f + sin(2.0 * PI * hz * 0.35f * t).toFloat() * 0.35f) * kotlin.math.exp(-u * 18f)
+                }
+                SfxPreset.POWERUP -> {
+                    val f = hz * (0.6f + 1.8f * u * u)
+                    phase += (2.0 * PI * f / sr).toFloat()
+                    sin(phase) * sin(PI.toFloat() * u) * 0.8f
+                }
+                SfxPreset.AMBIENT_DRONE -> {
+                    val lfo = 0.7f + 0.3f * sin(2.0 * PI * 0.65f * t).toFloat()
+                    val env = min(1f, u * 8f) * min(1f, (1f - u) * 8f)
+                    0.45f * (sin(2.0 * PI * hz * 0.5f * t).toFloat() + sin(2.0 * PI * hz * 0.502f * t).toFloat()) * lfo * env
+                }
+            }
+            pcm[i] = (s.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+        }
+        return runCatching {
+            val dataBytes = pcm.size * 2
+            val bb = ByteBuffer.allocate(44 + dataBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            bb.put("RIFF".toByteArray())
+            bb.putInt(36 + dataBytes)
+            bb.put("WAVEfmt ".toByteArray())
+            bb.putInt(16)
+            bb.putShort(1)
+            bb.putShort(1)
+            bb.putInt(sr)
+            bb.putInt(sr * 2)
+            bb.putShort(2)
+            bb.putShort(16)
+            bb.put("data".toByteArray())
+            bb.putInt(dataBytes)
+            pcm.forEach { bb.putShort(it) }
+            outFile.writeBytes(bb.array())
+            assetsRegisterGenerated(AssetCategory.SFX_AUDIO, outFile.absolutePath, "dsp,${preset.name.lowercase()}", "Procedural ${preset.label} SFX (${hz.toInt()}Hz)")
+            scratchpadPost("proot", "dsp.sfx", "Generated ${outFile.name}")
+            outFile
+        }
+    }
+
+    fun pbrGenerateMaps(bumpStrength: Float, sourceSeed: String): Result<Pair<File, File>> {
+        val dir = File(workspaceDir ?: return Result.failure(IllegalStateException("Workspace unavailable")), "arenas/assets").apply { mkdirs() }
+        val tag = sourceSeed.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "mat" }
+        val normalFile = File(dir, "${tag}_normal.png")
+        val roughFile = File(dir, "${tag}_roughness.png")
+        val dim = 128
+        val strength = bumpStrength.coerceIn(0.2f, 6f)
+        val height = FloatArray(dim * dim) { idx ->
+            val x = idx % dim
+            val y = idx / dim
+            (0.5f + 0.25f * sin(x * 0.24f) * cos(y * 0.24f) + 0.25f * sin((x + y) * 0.13f)).coerceIn(0f, 1f)
+        }
+        return runCatching {
+            val normBmp = Bitmap.createBitmap(dim, dim, Bitmap.Config.ARGB_8888)
+            val roughBmp = Bitmap.createBitmap(dim, dim, Bitmap.Config.ARGB_8888)
+            for (y in 0 until dim) {
+                for (x in 0 until dim) {
+                    fun h(px: Int, py: Int): Float = height[py.coerceIn(0, dim - 1) * dim + px.coerceIn(0, dim - 1)]
+                    val dx = (h(x + 1, y) - h(x - 1, y)) * strength
+                    val dy = (h(x, y + 1) - h(x, y - 1)) * strength
+                    val dz = 1f
+                    val inv = 1f / sqrt(dx * dx + dy * dy + dz * dz)
+                    val nr = ((-dx * inv * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                    val ng = ((-dy * inv * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                    val nb = ((dz * inv * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255)
+                    normBmp.setPixel(x, y, Color.rgb(nr, ng, nb))
+                    val rv = ((1f - h(x, y) * 0.65f) * 255f).toInt().coerceIn(0, 255)
+                    roughBmp.setPixel(x, y, Color.rgb(rv, rv, rv))
+                }
+            }
+            normalFile.outputStream().use { normBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            roughFile.outputStream().use { roughBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            assetsRegisterGenerated(AssetCategory.TEXTURES_MATS, normalFile.absolutePath, "pbr,normal", "Procedural tangent-space normal map")
+            assetsRegisterGenerated(AssetCategory.TEXTURES_MATS, roughFile.absolutePath, "pbr,roughness", "Procedural roughness map")
+            scratchpadPost("proot", "dsp.pbr", "Generated ${normalFile.name} & ${roughFile.name}")
+            normalFile to roughFile
+        }
     }
 }

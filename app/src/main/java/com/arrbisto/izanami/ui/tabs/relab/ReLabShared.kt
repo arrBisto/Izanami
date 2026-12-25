@@ -51,6 +51,7 @@ object ReLabTargetStore {
     const val ROUTE_RIPPER = "relab/ripper"
     const val ROUTE_CLI_GEN = "relab/cli_gen"
     const val ROUTE_GITHUB_CI = "relab/github_ci"
+    const val ROUTE_BINARY_DIFF_TRACE = "relab/binary_diff_trace"
 
     val allSubRoutes = listOf(
         ROUTE_APK,
@@ -60,7 +61,8 @@ object ReLabTargetStore {
         ROUTE_AUDIT,
         ROUTE_RIPPER,
         ROUTE_CLI_GEN,
-        ROUTE_GITHUB_CI
+        ROUTE_GITHUB_CI,
+        ROUTE_BINARY_DIFF_TRACE
     )
 
     private val _targetPath = MutableStateFlow("")

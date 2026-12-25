@@ -26,12 +26,15 @@ import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BuildCircle
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Hexagon
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -153,13 +156,16 @@ fun ReLabHubScreen(
             ReLabTileSpec("audit", "CODE AUDIT", "clang, semgrep, detekt", "[GATE]", Icons.Filled.Security, Color(0xFFFF1744), ReLabTargetStore.ROUTE_AUDIT),
             ReLabTileSpec("ripper", "ASSET RIPPER", "Pack → ASSETS Arena", "[PACK]", Icons.Filled.Inventory, Color(0xFFFFD600), ReLabTargetStore.ROUTE_RIPPER),
             ReLabTileSpec("cli_gen", "TURN INTO CLI", "CLI-Anything 7-phase", "[CLI]", Icons.Filled.Terminal, Color(0xFFAEEA00), ReLabTargetStore.ROUTE_CLI_GEN),
-            ReLabTileSpec("github_ci", "GITHUB CI", "YAML trigger & APKs", "[YAML]", Icons.Filled.CloudUpload, Color(0xFF2979FF), ReLabTargetStore.ROUTE_GITHUB_CI)
+            ReLabTileSpec("github_ci", "GITHUB CI", "YAML trigger & APKs", "[YAML]", Icons.Filled.CloudUpload, Color(0xFF2979FF), ReLabTargetStore.ROUTE_GITHUB_CI),
+            ReLabTileSpec("bin_diff", "BINARY DIFF & PATCH", "ELF/APK hunks & symbols", "[DIFF]", Icons.Filled.CompareArrows, Color(0xFF00E5FF), ReLabTargetStore.ROUTE_BINARY_DIFF_TRACE),
+            ReLabTileSpec("call_tracer", "DYNAMIC CALL TRACER", "strace, ltrace & objdump", "[TRACE]", Icons.Filled.Timeline, Color(0xFFAA00FF), ReLabTargetStore.ROUTE_BINARY_DIFF_TRACE),
+            ReLabTileSpec("pcap_struct", "PACKET STRUCT GEN", "PCAP → packed C++20", "[PCAP]", Icons.Filled.NetworkCheck, Color(0xFFFFD600), ReLabTargetStore.ROUTE_BINARY_DIFF_TRACE)
         )
     }
 
     ReLabScreenChrome(
         title = "RE LAB",
-        subtitle = "Two-tier sub-hub • 8 full-screen workbenches",
+        subtitle = "Two-tier sub-hub • 11 full-screen workbenches",
         badge = "[SUB-HUB]",
         accent = accent,
         onBack = onBack,

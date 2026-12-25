@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FaceRetouchingNatural
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.HealthAndSafety
@@ -167,7 +168,8 @@ fun FrostedLauncherScreen(
         CyberTileSpec("research", "RESEARCH", "[SCALE]", Icons.Filled.TravelExplore, Color(0xFF00E676), "research"),
         CyberTileSpec("assets", "ASSETS", "[ARENA]", Icons.Filled.Inventory2, Color(0xFFFFC400), "assets"),
 
-        CyberTileSpec("cpp_libs", "C++ LIBS", "[NINJA]", Icons.Filled.Build, Color(0xFF0091EA), "cpp_libs")
+        CyberTileSpec("cpp_libs", "C++ LIBS", "[NINJA]", Icons.Filled.Build, Color(0xFF0091EA), "cpp_libs"),
+        CyberTileSpec("archive", "ARCHIVE", "[ZIP]", Icons.Filled.FolderZip, Color(0xFF00ACC1), "archive")
     )
 
     val mergedTiles = builtIn + dynamicTiles.map {

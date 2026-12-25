@@ -1,9 +1,12 @@
 package com.arrbisto.izanami.ui.tabs
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,12 +17,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,20 +35,28 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.service.IzanamiScreenCaptureService
 import com.arrbisto.izanami.ui.theme.GlassPanel
 import com.arrbisto.izanami.ui.theme.IzanamiPalette
+import com.arrbisto.izanami.ui.theme.JetBrainsMonoFamily
 import com.arrbisto.izanami.ui.theme.PersistentHomeBackBar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -54,15 +68,40 @@ fun GameCopilotTab(
 ) {
     val context = LocalContext.current
     val delta by NativeIzanamiBridge.gameFrameDeltaPct.collectAsStateWithLifecycle()
+    val roiBoxes by NativeIzanamiBridge.hudRoiBoxes.collectAsStateWithLifecycle()
+    val leftAction by NativeIzanamiBridge.leftTriggerAction.collectAsStateWithLifecycle()
+    val rightAction by NativeIzanamiBridge.rightTriggerAction.collectAsStateWithLifecycle()
+    val lastTriggerEvent by NativeIzanamiBridge.lastAirTriggerEvent.collectAsStateWithLifecycle()
+
     var captureActive by remember { mutableStateOf(IzanamiScreenCaptureService.isRunning) }
     var macroRev by remember { mutableIntStateOf(0) }
     val steps = remember(macroRev) { NativeIzanamiBridge.gamelabGetMacroSteps() }
     var t by remember { mutableFloatStateOf(0f) }
+    var socTempC by remember { mutableFloatStateOf(0f) }
+    var uiFps by remember { mutableFloatStateOf(60f) }
+    var draggedRoiId by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(Unit) {
+        var lastNs = System.nanoTime()
+        var frameCount = 0
         while (true) {
             delay(16)
             t += 0.05f
+            frameCount++
+            val now = System.nanoTime()
+            val dtSec = (now - lastNs) / 1_000_000_000f
+            if (dtSec >= 0.5f) {
+                uiFps = (frameCount / dtSec).coerceIn(1f, 144f)
+                frameCount = 0
+                lastNs = now
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            socTempC = withContext(Dispatchers.IO) { NativeIzanamiBridge.readSocThermalCelsius() }
+            delay(1500)
         }
     }
 
@@ -80,6 +119,38 @@ fun GameCopilotTab(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Game Copilot & Macro Studio", style = MaterialTheme.typography.headlineSmall, color = IzanamiPalette.Crimson)
+
+            // Live SoC Thermal & FPS Telemetry Bar
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF0A0F14),
+                border = BorderStroke(1.dp, IzanamiPalette.Cyan.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth().testTag("gamelab_thermal_fps_bar")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (socTempC > 0f) "SoC ${"%.1f".format(socTempC)}°C" else "SoC N/A (SELinux)",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = when {
+                            socTempC >= 45f -> IzanamiPalette.Crimson
+                            socTempC >= 38f -> IzanamiPalette.Gold
+                            else -> IzanamiPalette.Emerald
+                        }
+                    )
+                    Text(
+                        text = "${"%.0f".format(uiFps)} FPS • ${roiBoxes.size} ROI",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 11.sp,
+                        color = IzanamiPalette.Cyan
+                    )
+                }
+            }
 
             GlassPanel(tint = IzanamiPalette.Crimson, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,18 +180,49 @@ fun GameCopilotTab(
                 }
             }
 
-            // Interactive Macro Pad + 144Hz Particle Canvas
-            Text("Tap canvas to record normalized macro waypoints (${steps.size} steps):", style = MaterialTheme.typography.bodySmall)
+            // Interactive Macro Pad + Draggable 144Hz ROI HUD Watcher Canvas
+            Text(
+                "Tap to record waypoints (${steps.size}) • Drag colored ROI boxes to reposition:",
+                style = MaterialTheme.typography.bodySmall,
+                color = IzanamiPalette.TextSecondary
+            )
             GlassPanel(tint = IzanamiPalette.Emerald, modifier = Modifier.fillMaxWidth()) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp)
+                        .height(240.dp)
+                        .testTag("gamelab_roi_canvas")
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
                                 NativeIzanamiBridge.gamelabRecordMacroStep(offset.x / size.width, offset.y / size.height, 140)
                                 macroRev++
                             }
+                        }
+                        .pointerInput(roiBoxes) {
+                            detectDragGestures(
+                                onDragStart = { start ->
+                                    val nx = start.x / size.width.coerceAtLeast(1)
+                                    val ny = start.y / size.height.coerceAtLeast(1)
+                                    draggedRoiId = roiBoxes.lastOrNull { b ->
+                                        nx in b.normX..(b.normX + b.normW) && ny in b.normY..(b.normY + b.normH)
+                                    }?.id
+                                },
+                                onDragEnd = { draggedRoiId = null },
+                                onDragCancel = { draggedRoiId = null },
+                                onDrag = { change, dragAmount ->
+                                    val id = draggedRoiId ?: return@detectDragGestures
+                                    change.consume()
+                                    val currentBox = NativeIzanamiBridge.hudRoiBoxes.value.firstOrNull { it.id == id }
+                                        ?: return@detectDragGestures
+                                    val dx = dragAmount.x / size.width.coerceAtLeast(1)
+                                    val dy = dragAmount.y / size.height.coerceAtLeast(1)
+                                    NativeIzanamiBridge.gamelabUpdateRoiBox(
+                                        id = id,
+                                        normX = currentBox.normX + dx,
+                                        normY = currentBox.normY + dy
+                                    )
+                                }
+                            )
                         }
                 ) {
                     repeat(12) { i ->
@@ -128,11 +230,34 @@ fun GameCopilotTab(
                         val x = size.width * 0.5f + cos(angle) * size.width * 0.34f
                         val y = size.height * 0.5f + sin(angle * 1.4f) * size.height * 0.34f
                         drawCircle(
-                            color = if (i % 2 == 0) IzanamiPalette.Emerald.copy(alpha = 0.5f) else IzanamiPalette.Crimson.copy(alpha = 0.5f),
+                            color = if (i % 2 == 0) IzanamiPalette.Emerald.copy(alpha = 0.4f) else IzanamiPalette.Crimson.copy(alpha = 0.4f),
                             radius = 5.dp.toPx(),
                             center = Offset(x, y)
                         )
                     }
+
+                    roiBoxes.forEachIndexed { idx, box ->
+                        val boxColor = when (idx % 3) {
+                            0 -> IzanamiPalette.Crimson
+                            1 -> IzanamiPalette.Cyan
+                            else -> IzanamiPalette.Gold
+                        }
+                        val topLeft = Offset(box.normX * size.width, box.normY * size.height)
+                        val boxSize = Size(box.normW * size.width, box.normH * size.height)
+                        val active = draggedRoiId == box.id
+                        drawRect(
+                            color = boxColor.copy(alpha = if (active) 0.28f else 0.14f),
+                            topLeft = topLeft,
+                            size = boxSize
+                        )
+                        drawRect(
+                            color = boxColor,
+                            topLeft = topLeft,
+                            size = boxSize,
+                            style = Stroke(width = if (active) 2.5.dp.toPx() else 1.5.dp.toPx())
+                        )
+                    }
+
                     steps.forEachIndexed { idx, s ->
                         val p = Offset(s.first * size.width, s.second * size.height)
                         drawCircle(IzanamiPalette.Gold, 8.dp.toPx(), p)
@@ -140,6 +265,33 @@ fun GameCopilotTab(
                             val prev = steps[idx - 1]
                             drawLine(IzanamiPalette.Gold.copy(alpha = 0.5f), Offset(prev.first * size.width, prev.second * size.height), p, 2.dp.toPx())
                         }
+                    }
+                }
+            }
+
+            // ROI box coordinate readout
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                roiBoxes.forEachIndexed { idx, box ->
+                    val boxColor = when (idx % 3) {
+                        0 -> IzanamiPalette.Crimson
+                        1 -> IzanamiPalette.Cyan
+                        else -> IzanamiPalette.Gold
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF0A0F14),
+                        border = BorderStroke(1.dp, boxColor.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "${box.label} (${"%.2f".format(box.normX)}, ${"%.2f".format(box.normY)})",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.sp,
+                            color = boxColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
                     }
                 }
             }
@@ -163,6 +315,64 @@ fun GameCopilotTab(
                     modifier = Modifier.weight(1f).height(48.dp).testTag("gamelab_diff_test_button")
                 ) {
                     Text("Test Frame Diff")
+                }
+            }
+
+            // ROG AirTrigger L / R Hardware Mapper
+            GlassPanel(tint = IzanamiPalette.Gold, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "ROG AIRTRIGGER MAPPER (L1/L2 • R1/R2)",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = IzanamiPalette.Gold
+                    )
+                    Text("Left Trigger (L1/L2):", style = MaterialTheme.typography.labelSmall, color = IzanamiPalette.TextSecondary)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NativeIzanamiBridge.AirTriggerAction.entries.forEach { action ->
+                            FilterChip(
+                                selected = leftAction == action,
+                                onClick = { NativeIzanamiBridge.setAirTriggerMapping(0, action) },
+                                label = { Text(action.label, fontSize = 11.sp) },
+                                modifier = Modifier.height(48.dp)
+                            )
+                        }
+                    }
+                    Text("Right Trigger (R1/R2):", style = MaterialTheme.typography.labelSmall, color = IzanamiPalette.TextSecondary)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NativeIzanamiBridge.AirTriggerAction.entries.forEach { action ->
+                            FilterChip(
+                                selected = rightAction == action,
+                                onClick = { NativeIzanamiBridge.setAirTriggerMapping(1, action) },
+                                label = { Text(action.label, fontSize = 11.sp) },
+                                modifier = Modifier.height(48.dp)
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { NativeIzanamiBridge.onAirTriggerEvent(0, true) },
+                            border = BorderStroke(1.dp, IzanamiPalette.Gold),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("airtrigger_test_left")
+                        ) {
+                            Text("Test Left", color = IzanamiPalette.Gold)
+                        }
+                        OutlinedButton(
+                            onClick = { NativeIzanamiBridge.onAirTriggerEvent(1, true) },
+                            border = BorderStroke(1.dp, IzanamiPalette.Gold),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("airtrigger_test_right")
+                        ) {
+                            Text("Test Right", color = IzanamiPalette.Gold)
+                        }
+                    }
+                    Text(
+                        text = "Last Event: $lastTriggerEvent",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.sp,
+                        color = IzanamiPalette.Emerald,
+                        modifier = Modifier.testTag("airtrigger_last_event")
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))

@@ -1,6 +1,8 @@
 #include "izanami_c_abi.h"
+#include "archive_zip_engine.hpp"
 #include "asset_library.hpp"
 #include "avatar_alpha_keyer.hpp"
+#include "binary_analysis_suite.hpp"
 #include "blackbox_recorder.hpp"
 #include "brain_local.hpp"
 #include "brain_remote.hpp"
@@ -10,6 +12,7 @@
 #include "cpp_lib_manager.hpp"
 #include "creative_cli_bridge.hpp"
 #include "exclusive_scheduler.hpp"
+#include "game_roi_telemetry.hpp"
 #include "game_vision_reflex.hpp"
 #include "gotcha_guard.hpp"
 #include "hippocampus_engine.hpp"
@@ -18,7 +21,9 @@
 #include "lipsync_analyzer.hpp"
 #include "memory_arenas.hpp"
 #include "model_scanner.hpp"
+#include "offline_apk_builder.hpp"
 #include "plugin_forge.hpp"
+#include "procedural_media_dsp.hpp"
 #include "rag_indexer.hpp"
 #include "reflex_a11y.hpp"
 #include "research_scaler.hpp"
@@ -74,6 +79,11 @@ struct IzanamiRuntime {
     izanami::CodeAuditor code_auditor{scratchpad};
     izanami::CppLibManager cpp_libs{scratchpad};
     izanami::SpscGestureRing gesture_ring;
+    izanami::ArchiveZipEngine archive_zip{scratchpad};
+    izanami::OfflineApkBuilder apk_builder{scratchpad};
+    izanami::BinaryAnalysisSuite binary_suite{scratchpad};
+    izanami::GameRoiTelemetry game_roi{scratchpad};
+    izanami::ProceduralMediaDsp media_dsp{scratchpad};
     std::string page0_markdown = "# IZANAMI PAGE 0\n- [SPEC-01] Core engine ready\n- [T-01] Awaiting directive\n";
     std::atomic<bool> initialized{false};
 };
@@ -130,6 +140,8 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
     g_rt->research_scaler.set_page0_callback(g_rt->callbacks.on_page0_updated);
     g_rt->code_auditor.set_workspace_dir(g_rt->workspace_dir);
     g_rt->cpp_libs.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->apk_builder.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->binary_suite.set_workspace_dir(g_rt->workspace_dir);
     g_rt->initialized.store(true);
 
     if (g_rt->callbacks.on_page0_updated) {
@@ -665,6 +677,76 @@ int32_t izanami_brain_save_kernel_kv_snapshot(const char* snapshot_path) {
 int32_t izanami_brain_load_kernel_kv_snapshot(const char* snapshot_path) {
     if (!g_rt) return IZANAMI_ERR_NOT_INIT;
     return g_rt->brain_local.load_kernel_kv_snapshot(snapshot_path);
+}
+
+// v0.9 C ABI Exports — Zero-Copy Archive Tool
+int32_t izanami_archive_list(const char* archive_path, char* out_json_buf, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->archive_zip.list_entries(archive_path, out_json_buf, buf_len);
+}
+
+int32_t izanami_archive_extract(const char* archive_path, const char* dest_dir, bool zero_copy_mmap) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->archive_zip.extract(archive_path, dest_dir, zero_copy_mmap);
+}
+
+int32_t izanami_archive_compress(const char* source_dir_or_file, const char* out_zip_path, int32_t compression_level) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->archive_zip.compress(source_dir_or_file, out_zip_path, compression_level);
+}
+
+// v0.9 C ABI Exports — Offline APK Compiler & Signer
+int32_t izanami_apk_compile_offline(const char* project_dir, const char* project_type,
+                                    const char* out_apk_path, char* out_build_log, size_t log_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->apk_builder.compile_offline(project_dir, project_type, out_apk_path, out_build_log, log_len);
+}
+
+// v0.9 C ABI Exports — Expanded Software & Binary Architecture Suite
+int32_t izanami_bin_diff_and_symbols(const char* bin_a_path, const char* bin_b_path,
+                                     char* out_diff_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->binary_suite.diff_and_symbols(bin_a_path, bin_b_path, out_diff_json, buf_len);
+}
+
+int32_t izanami_bin_trace_execution(const char* target_bin_path, const char* args_str,
+                                    char* out_trace_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->binary_suite.trace_execution(target_bin_path, args_str, out_trace_json, buf_len);
+}
+
+int32_t izanami_pcap_to_cpp_struct(const char* pcap_path, char* out_cpp_header, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->binary_suite.pcap_to_cpp_struct(pcap_path, out_cpp_header, buf_len);
+}
+
+// v0.9 C ABI Exports — 144Hz ROI HUD Watcher, SoC Thermal Telemetry & ROG AirTriggers
+int32_t izanami_gamelab_set_roi_boxes(const hud_roi_box_pod_t* boxes, size_t count) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->game_roi.set_roi_boxes(boxes, count);
+}
+
+int32_t izanami_hw_get_thermal_and_fps(float* out_soc_temp_c, float* out_current_fps) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->game_roi.get_thermal_and_fps(out_soc_temp_c, out_current_fps);
+}
+
+int32_t izanami_hw_on_airtrigger_event(int32_t trigger_side, bool is_pressed) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->game_roi.on_airtrigger_event(trigger_side, is_pressed);
+}
+
+// v0.9 C ABI Exports — Procedural DSP SFX & PBR Texture Generator
+int32_t izanami_dsp_generate_sfx_wav(sfx_preset_t preset, float pitch_hz, float duration_sec,
+                                     uint32_t seed, const char* out_wav_path) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->media_dsp.generate_sfx_wav(preset, pitch_hz, duration_sec, seed, out_wav_path);
+}
+
+int32_t izanami_pbr_generate_maps(const char* albedo_png_path, const char* out_normal_png,
+                                  const char* out_roughness_png, float bump_strength) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->media_dsp.generate_pbr_maps(albedo_png_path, out_normal_png, out_roughness_png, bump_strength);
 }
 
 } // extern "C"

@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-#define IZANAMI_ABI_VERSION 8
+#define IZANAMI_ABI_VERSION 9
 
 typedef enum {
     IZANAMI_OK = 0,
@@ -435,6 +435,52 @@ int32_t izanami_ring_bind_shared_buffer(void* direct_ptr, size_t capacity_bytes)
 // v0.8 Persistent Kernel KV-Cache Snapshot (Instant Cold-Start Warmup)
 int32_t izanami_brain_save_kernel_kv_snapshot(const char* snapshot_path);
 int32_t izanami_brain_load_kernel_kv_snapshot(const char* snapshot_path);
+
+// v0.9 POD Extensions — 144Hz ROI HUD Watcher & Procedural DSP SFX
+typedef struct {
+    uint32_t roi_id;
+    float norm_x;
+    float norm_y;
+    float norm_w;
+    float norm_h;
+    const char* watch_label;
+} hud_roi_box_pod_t;
+
+typedef enum {
+    SFX_PRESET_CLICK = 0,
+    SFX_PRESET_LASER = 1,
+    SFX_PRESET_EXPLOSION = 2,
+    SFX_PRESET_FOOTSTEP = 3,
+    SFX_PRESET_POWERUP = 4,
+    SFX_PRESET_AMBIENT_DRONE = 5
+} sfx_preset_t;
+
+// v0.9 Zero-Copy Archive Tool (Zip / Unzip / APK / Jar inspection & compression)
+int32_t izanami_archive_list(const char* archive_path, char* out_json_buf, size_t buf_len);
+int32_t izanami_archive_extract(const char* archive_path, const char* dest_dir, bool zero_copy_mmap);
+int32_t izanami_archive_compress(const char* source_dir_or_file, const char* out_zip_path, int32_t compression_level);
+
+// v0.9 100% Offline On-Device APK Compiler & Signer (Zero Internet Required)
+int32_t izanami_apk_compile_offline(const char* project_dir, const char* project_type,
+                                    const char* out_apk_path, char* out_build_log, size_t log_len);
+
+// v0.9 Expanded Software & Binary Architecture Suite (Compiler/Build Verification Context)
+int32_t izanami_bin_diff_and_symbols(const char* bin_a_path, const char* bin_b_path,
+                                     char* out_diff_json, size_t buf_len);
+int32_t izanami_bin_trace_execution(const char* target_bin_path, const char* args_str,
+                                    char* out_trace_json, size_t buf_len);
+int32_t izanami_pcap_to_cpp_struct(const char* pcap_path, char* out_cpp_header, size_t buf_len);
+
+// v0.9 144Hz ROI HUD Watcher, SoC Thermal Telemetry & ROG AirTrigger Hooks
+int32_t izanami_gamelab_set_roi_boxes(const hud_roi_box_pod_t* boxes, size_t count);
+int32_t izanami_hw_get_thermal_and_fps(float* out_soc_temp_c, float* out_current_fps);
+int32_t izanami_hw_on_airtrigger_event(int32_t trigger_side, bool is_pressed);
+
+// v0.9 Procedural C++ DSP SFX & NEON PBR Texture Synthesizer
+int32_t izanami_dsp_generate_sfx_wav(sfx_preset_t preset, float pitch_hz, float duration_sec,
+                                     uint32_t seed, const char* out_wav_path);
+int32_t izanami_pbr_generate_maps(const char* albedo_png_path, const char* out_normal_png,
+                                  const char* out_roughness_png, float bump_strength);
 
 #ifdef __cplusplus
 }

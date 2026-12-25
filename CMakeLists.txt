@@ -83,6 +83,15 @@ FetchContent_Declare(libsodium_cmake
 set(SODIUM_DISABLE_TESTS ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(libsodium_cmake)
 
+FetchContent_Declare(miniz
+    GIT_REPOSITORY https://github.com/richgel999/miniz.git
+    GIT_TAG 3.0.2
+)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(AMALGAMATE_SOURCES OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(miniz)
+
 # ONNX Runtime prebuilt arm64-v8a imported library if supplied via -DONNXRUNTIME_ROOT=...
 if(DEFINED ONNXRUNTIME_ROOT AND EXISTS "${ONNXRUNTIME_ROOT}/lib/libonnxruntime.so")
     add_library(onnxruntime SHARED IMPORTED)
@@ -129,6 +138,11 @@ add_library(izanami_core SHARED
     native/src/code_auditor.cpp
     native/src/cpp_lib_manager.cpp
     native/src/spsc_gesture_ring.cpp
+    native/src/archive_zip_engine.cpp
+    native/src/offline_apk_builder.cpp
+    native/src/binary_analysis_suite.cpp
+    native/src/game_roi_telemetry.cpp
+    native/src/procedural_media_dsp.cpp
 )
 
 target_include_directories(izanami_core PUBLIC native/include)
@@ -142,6 +156,7 @@ target_link_libraries(izanami_core PRIVATE
     stable-diffusion
     Eigen3::Eigen
     sodium
+    miniz
     libcurl
     mbedtls
     mbedx509

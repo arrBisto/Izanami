@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
@@ -68,6 +69,26 @@ class IzanamiAccessibilityService : AccessibilityService() {
             processed++
         }
         return processed
+    }
+
+    override fun onKeyEvent(event: KeyEvent?): Boolean {
+        if (event != null) {
+            val isDown = event.action == KeyEvent.ACTION_DOWN
+            val isUp = event.action == KeyEvent.ACTION_UP
+            if (isDown || isUp) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_BUTTON_L1,
+                    KeyEvent.KEYCODE_BUTTON_L2 -> {
+                        NativeIzanamiBridge.onAirTriggerEvent(0, isDown)
+                    }
+                    KeyEvent.KEYCODE_BUTTON_R1,
+                    KeyEvent.KEYCODE_BUTTON_R2 -> {
+                        NativeIzanamiBridge.onAirTriggerEvent(1, isDown)
+                    }
+                }
+            }
+        }
+        return super.onKeyEvent(event)
     }
 
     override fun onInterrupt() = Unit

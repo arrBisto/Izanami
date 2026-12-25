@@ -24,7 +24,7 @@ if command -v apt-get >/dev/null 2>&1; then
         openjdk-21-jre-headless jadx apktool \
         python3 python3-pip python3-click python3-sympy python3-scipy \
         nodejs npm cargo rustc \
-        tshark blender godot3 unzip || true
+        tshark blender godot3 zip unzip sox strace ltrace binutils || true
 elif command -v apk >/dev/null 2>&1; then
     apk update
     apk add --no-cache \
@@ -33,14 +33,14 @@ elif command -v apk >/dev/null 2>&1; then
         eigen-dev gsl-dev capstone-dev unicorn-dev \
         radare2 gdb openjdk21-jre \
         python3 py3-pip py3-click nodejs npm cargo rust \
-        tshark blender unzip || true
+        tshark blender zip unzip sox strace ltrace binutils || true
 elif command -v pacman >/dev/null 2>&1; then
     pacman -Syu --noconfirm \
         base-devel ccache clang cppcheck llvm lld cmake ninja git \
         eigen gsl capstone unicorn keystone \
         radare2 rizin gdb jre21-openjdk \
         python python-pip python-click python-sympy python-scipy \
-        nodejs npm rust wireshark-cli blender godot unzip || true
+        nodejs npm rust wireshark-cli blender godot zip unzip sox strace ltrace binutils || true
 fi
 
 # Provision HKUDS/CLI-Anything and cli-anything-hub inside the isolated proot sandbox
@@ -255,4 +255,31 @@ if [ -f "${WORKSPACE_DIR}/native/daemon/izanami_verifierd.cpp" ]; then
     cmake --build "${WORKSPACE_DIR}/build-daemon" --target izanami_verifierd -- -j8
 fi
 
-echo "[izanami-bootstrap] Sandbox environment ready (Ninja -j8, lld, ccache, warm AF_UNIX worker, Audit & Verification)."
+# Stage offline arm64 Android build-tools layout for zero-internet APK builds
+OFFLINE_SDK_DIR="/opt/android-offline-sdk"
+mkdir -p "${OFFLINE_SDK_DIR}/build-tools" \
+         "${OFFLINE_SDK_DIR}/platforms/android-35" \
+         "${OFFLINE_SDK_DIR}/godot-templates" \
+         "${OFFLINE_SDK_DIR}/bin" \
+         "${OFFLINE_SDK_DIR}/keystore"
+
+if command -v apt-get >/dev/null 2>&1; then
+    apt-get install -y --no-install-recommends aapt2 zipalign apksigner dalvik-exchange || true
+fi
+
+# Install build_apk_offline.sh into sandbox PATH when available
+if [ -f "${WORKSPACE_DIR}/scripts/build_apk_offline.sh" ]; then
+    install -m 0755 "${WORKSPACE_DIR}/scripts/build_apk_offline.sh" /usr/local/bin/build_apk_offline.sh
+fi
+
+# Verify cached Godot 4 Android export templates path
+GODOT_TPL_DIR="${HOME}/.local/share/godot/export_templates/4.3.stable"
+mkdir -p "${GODOT_TPL_DIR}"
+if [ -f "${OFFLINE_SDK_DIR}/godot-templates/android_release.apk" ] && [ ! -f "${GODOT_TPL_DIR}/android_release.apk" ]; then
+    ln -sf "${OFFLINE_SDK_DIR}/godot-templates/android_release.apk" "${GODOT_TPL_DIR}/android_release.apk"
+fi
+if [ -f "${OFFLINE_SDK_DIR}/godot-templates/android_debug.apk" ] && [ ! -f "${GODOT_TPL_DIR}/android_debug.apk" ]; then
+    ln -sf "${OFFLINE_SDK_DIR}/godot-templates/android_debug.apk" "${GODOT_TPL_DIR}/android_debug.apk"
+fi
+
+echo "[izanami-bootstrap] Sandbox environment ready (Ninja -j8, lld, ccache, warm AF_UNIX worker, Offline APK SDK, RE/Trace, DSP & Archive tools)."

@@ -26,6 +26,7 @@ import com.arrbisto.izanami.ui.splash.IzanamiSplashScreen
 import com.arrbisto.izanami.ui.theme.AvatarBitmapCache
 import kotlinx.coroutines.launch
 import com.arrbisto.izanami.ui.tabs.AgentBrowserTab
+import com.arrbisto.izanami.ui.tabs.ArchiveManagerTab
 import com.arrbisto.izanami.ui.tabs.AssemblySandboxTab
 import com.arrbisto.izanami.ui.tabs.AssetsHubScreen
 import com.arrbisto.izanami.ui.tabs.BlackBoxTab
@@ -61,6 +62,7 @@ import com.arrbisto.izanami.ui.tabs.VoiceSettingsTab
 import com.arrbisto.izanami.ui.tabs.VscodroidIdeTab
 import com.arrbisto.izanami.ui.tabs.relab.ReApkBinaryScreen
 import com.arrbisto.izanami.ui.tabs.relab.ReAssetRipperScreen
+import com.arrbisto.izanami.ui.tabs.relab.ReBinaryDiffTraceScreen
 import com.arrbisto.izanami.ui.tabs.relab.ReCliGeneratorScreen
 import com.arrbisto.izanami.ui.tabs.relab.ReCodeAuditScreen
 import com.arrbisto.izanami.ui.tabs.relab.ReCraftRebuildScreen
@@ -234,6 +236,7 @@ private fun IzanamiRootApp(
             )
             route == ReLabTargetStore.ROUTE_CLI_GEN -> ReCliGeneratorScreen(onBack = { pop() }, onHome = { goHome() })
             route == ReLabTargetStore.ROUTE_GITHUB_CI -> ReGithubCiScreen(onBack = { pop() }, onHome = { goHome() })
+            route == ReLabTargetStore.ROUTE_BINARY_DIFF_TRACE -> ReBinaryDiffTraceScreen(onBack = { pop() }, onHome = { goHome() })
             route == "projects" -> ProjectsHubTab(
                 onOpenIde = { navigate("vscodroid") },
                 onOpenReLab = { navigate("re_lab") },
@@ -254,6 +257,7 @@ private fun IzanamiRootApp(
             )
             route == "assets" -> AssetsHubScreen(onBack = { pop() }, onHome = { goHome() })
             route == "cpp_libs" -> CppLibsManagerTab(onBack = { pop() }, onHome = { goHome() })
+            route == "archive" -> ArchiveManagerTab(onBack = { pop() }, onHome = { goHome() })
             route.startsWith("plugin/") -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             else -> FrostedLauncherScreen(onOpenRoute = { navigate(it) }, onStartOverlay = onStartOverlay)
         }
