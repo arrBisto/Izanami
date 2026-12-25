@@ -6,6 +6,8 @@
 #include <symengine/parser.h>
 #include <unicorn/unicorn.h>
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

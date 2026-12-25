@@ -1,4 +1,5 @@
 name: Build Izanami Android APK
+
 on:
   push:
     branches: [ main ]
@@ -6,34 +7,157 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           submodules: recursive
-      - uses: actions/setup-java@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-      - uses: android-actions/setup-android@v3
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
         with:
-          packages: 'ndk;27.0.12077973 cmake;3.24.1 platforms;android-35 build-tools;35.0.0'
-      - uses: actions/cache@v4
+          packages: 'platform-tools'
+
+      - name: Install NDK, CMake & matching SDK platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "${GITHUB_ENV}"
+
+          SDKMANAGER="${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${SDKMANAGER}" ]; then
+            SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f -executable 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "${SDKMANAGER}" ] || [ ! -x "${SDKMANAGER}" ]; then
+            echo "ERROR: sdkmanager not found under ${ANDROID_SDK_ROOT}" >&2
+            exit 1
+          fi
+
+          yes | "${SDKMANAGER}" --licenses > /dev/null 2>&1 || true
+
+          "${SDKMANAGER}" "ndk;27.0.12077973"
+          NDK_DIR="${ANDROID_SDK_ROOT}/ndk/27.0.12077973"
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "${GITHUB_ENV}"
+
+          # Resolve an actual published SDK CMake package >= 3.22 (cmake;3.24.1 does not exist in Google's SDK repo)
+          SDK_LIST="$("${SDKMANAGER}" --list 2>/dev/null || true)"
+          AVAILABLE_CMAKE="$(printf '%s\n' "${SDK_LIST}" | grep -oE 'cmake;3\.(2[2-9]|[3-9][0-9])\.[0-9]+' | sort -Vu | tail -n 1 || true)"
+          if [ -n "${AVAILABLE_CMAKE}" ]; then
+            echo "Installing ${AVAILABLE_CMAKE}"
+            "${SDKMANAGER}" "${AVAILABLE_CMAKE}"
+            CMAKE_VER="${AVAILABLE_CMAKE#cmake;}"
+            if [ -d "${ANDROID_SDK_ROOT}/cmake/${CMAKE_VER}/bin" ]; then
+              echo "${ANDROID_SDK_ROOT}/cmake/${CMAKE_VER}/bin" >> "${GITHUB_PATH}"
+            fi
+          else
+            echo "No SDK CMake >= 3.22 found in repository; using preinstalled CMake:"
+            cmake --version
+          fi
+
+          # Match app/build.gradle.kts compileSdk 37; gracefully fall back to latest installed platform/build-tools if mirror omits 37
+          if printf '%s\n' "${SDK_LIST}" | grep -qE 'platforms;android-37(\s|\||$)'; then
+            TARGET_PLAT="platforms;android-37"
+          else
+            TARGET_PLAT="$(printf '%s\n' "${SDK_LIST}" | grep -oE 'platforms;android-[0-9]+' | sort -Vu | tail -n 1 || echo 'platforms;android-35')"
+          fi
+          echo "Installing ${TARGET_PLAT}"
+          "${SDKMANAGER}" "${TARGET_PLAT}"
+
+          if printf '%s\n' "${SDK_LIST}" | grep -qE 'build-tools;37\.0\.0(\s|\||$)'; then
+            TARGET_BT="build-tools;37.0.0"
+          else
+            TARGET_BT="$(printf '%s\n' "${SDK_LIST}" | grep -oE 'build-tools;[0-9]+\.[0-9]+\.[0-9]+' | sort -Vu | tail -n 1 || echo 'build-tools;35.0.0')"
+          fi
+          echo "Installing ${TARGET_BT}"
+          "${SDKMANAGER}" "${TARGET_BT}"
+
+      - name: Cache Gradle & native build state
+        uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
             app/.cxx
-          key: ${{ runner.os }}-ndk27-${{ hashFiles('**/CMakeLists.txt', '**/*.gradle.kts') }}
-      - run: chmod +x gradlew
-      - name: Build arm64-v8a Core & APK
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.0.12077973
-        run: ./gradlew assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
+          key: ${{ runner.os }}-ndk27-${{ hashFiles('**/CMakeLists.txt', '**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-ndk27-
+
+      - name: Preflight audit & debug keystore setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+
+          # Generate ephemeral debug.keystore when absent (.gitignore excludes local keystores)
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          # Verify shell scripts parse cleanly
+          for s in scripts/*.sh; do
+            bash -n "$s"
+          done
+
+          # Verify every native/src/*.cpp is listed in CMakeLists.txt
+          for f in native/src/*.cpp; do
+            if ! grep -qF "$f" CMakeLists.txt; then
+              echo "ERROR: $f missing from CMakeLists.txt" >&2
+              exit 1
+            fi
+          done
+
+          # Enforce -fno-exceptions / -fno-rtti C++20 contract across native sources
+          if grep -rnE '\b(try|catch|throw|dynamic_cast|typeid|std::stoi|std::stol|std::stoll|std::stof|std::stod)\b' native/src/ native/include/ native/daemon/ --exclude=code_auditor.cpp; then
+            echo "ERROR: Forbidden C++ exception/RTTI/stoi usage detected." >&2
+            exit 1
+          fi
+
+          # Verify ABI version matches between C header and Kotlin bridge
+          C_ABI="$(grep -oE 'IZANAMI_ABI_VERSION[[:space:]]+[0-9]+' native/include/izanami_c_abi.h | awk '{print $2}')"
+          KT_ABI="$(grep -oE 'fun getAbiVersion\(\): Int = [0-9]+' app/src/main/java/com/arrbisto/izanami/jni/NativeIzanamiBridge.kt | awk '{print $NF}')"
+          if [ -z "${C_ABI}" ] || [ "${C_ABI}" != "${KT_ABI}" ]; then
+            echo "ERROR: ABI mismatch C=${C_ABI} Kotlin=${KT_ABI}" >&2
+            exit 1
+          fi
+          echo "Preflight passed (ABI v${C_ABI}, $(find native/src -maxdepth 1 -name '*.cpp' | wc -l) native sources)."
+
+      - name: Build arm64-v8a Debug APK
+        shell: bash
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: izanami-rog5s-arm64
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
           retention-days: 14

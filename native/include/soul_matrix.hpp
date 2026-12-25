@@ -1,5 +1,6 @@
 #pragma once
 #include "izanami_c_abi.h"
+#include <cstdint>
 #include <mutex>
 #include <string>
 

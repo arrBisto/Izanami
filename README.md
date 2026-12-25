@@ -37,7 +37,7 @@ app/src/main/java/com/arrbisto/izanami/
     ├── theme/                    # AMOLED glass theme, typography & avatar renderer
     └── wizard/                   # First-run setup wizard
 
-native/src/                       # C++20 core (23 source files linked via CMakeLists.txt)
+native/src/                       # C++20 core (38 source files linked via CMakeLists.txt)
 CMakeLists.txt                    # Native library build definition
 .github/workflows/build-izanami.yml
 ```

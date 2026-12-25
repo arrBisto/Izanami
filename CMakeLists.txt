@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.22)
 project(izanami LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -7,7 +7,7 @@ set(CMAKE_C_STANDARD 11)
 
 option(IZANAMI_BUILD_DAEMON "Build standalone Linux/proot izanami_verifierd daemon" OFF)
 
-if(ANDROID)
+if(ANDROID AND (CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "arm64-v8a"))
     add_compile_options(-march=armv8.2-a+dotprod+fp16 -O3 -fvisibility=hidden)
 endif()
 
