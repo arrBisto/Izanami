@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -432,11 +434,36 @@ object NativeIzanamiBridge {
     private const val HISTORY_FLAG_USER: Int = 1
     private const val HISTORY_FLAG_ASSISTANT: Int = 2
 
+    private const val LOG_TAG = "NativeIzanamiBridge"
+
+    val nativeSupportedAbis: String = Build.SUPPORTED_ABIS.orEmpty()
+        .joinToString(",")
+        .ifBlank { "unknown" }
+
+    var nativeLibraryError: String? = null
+        private set
+
     val nativeLibraryLoaded: Boolean = try {
         System.loadLibrary("izanami_core")
+        nativeLibraryError = null
+        Log.i(LOG_TAG, "Loaded libizanami_core.so (ABIs: $nativeSupportedAbis)")
         true
-    } catch (_: UnsatisfiedLinkError) {
+    } catch (e: UnsatisfiedLinkError) {
+        val detail = "${e.javaClass.simpleName}: ${e.message ?: "unknown linker failure"}"
+        nativeLibraryError = detail
+        Log.e(LOG_TAG, "Failed to load libizanami_core.so (ABIs: $nativeSupportedAbis) -> $detail", e)
         false
+    } catch (e: SecurityException) {
+        val detail = "${e.javaClass.simpleName}: ${e.message ?: "security manager blocked loadLibrary"}"
+        nativeLibraryError = detail
+        Log.e(LOG_TAG, "Blocked loading libizanami_core.so (ABIs: $nativeSupportedAbis) -> $detail", e)
+        false
+    }
+
+    fun getNativeLinkDiagnostics(): String = if (nativeLibraryLoaded) {
+        "libizanami_core.so loaded (device ABIs: $nativeSupportedAbis)"
+    } else {
+        "libizanami_core.so failed to load: ${nativeLibraryError ?: "unknown error"} (device ABIs: $nativeSupportedAbis)"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -1403,7 +1430,7 @@ object NativeIzanamiBridge {
                     activeLocalModelPath.isBlank() ->
                         "${gotchaPrefix}No local GGUF model loaded. Select a model in the Models tab or connect an online model to chat."
                     !nativeLibraryLoaded ->
-                        "${gotchaPrefix}Local GGUF selected ($modelLabel), but libizanami_core.so is not loaded in this build. Compile with Android NDK/CMake for on-device llama.cpp inference, or switch to an online model in the Models tab."
+                        "${gotchaPrefix}Local GGUF selected ($modelLabel), but ${getNativeLinkDiagnostics()}. Build with Android NDK/CMake (arm64-v8a) to bundle libizanami_core.so for on-device llama.cpp inference, or switch to an online model in the Models tab."
                     else ->
                         "${gotchaPrefix}Local llama.cpp worker ready for $modelLabel (awaiting native JNI inference callback)."
                 }

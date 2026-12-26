@@ -76,6 +76,25 @@ fun BlueprintTab(
                 }
             }
 
+            val nativeTint = if (NativeIzanamiBridge.nativeLibraryLoaded) IzanamiPalette.Emerald else IzanamiPalette.Crimson
+            GlassPanel(tint = nativeTint, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Native Core Linker Status", style = MaterialTheme.typography.labelMedium, color = nativeTint)
+                        Text(
+                            if (NativeIzanamiBridge.nativeLibraryLoaded) "LINKED" else "UNLOADED",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = nativeTint
+                        )
+                    }
+                    Text(
+                        NativeIzanamiBridge.getNativeLinkDiagnostics(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IzanamiPalette.TextPrimary
+                    )
+                }
+            }
+
             GlassPanel(tint = IzanamiPalette.Magenta, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Active Soul Telemetry Line", style = MaterialTheme.typography.labelMedium, color = IzanamiPalette.Magenta)

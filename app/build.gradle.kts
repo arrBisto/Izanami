@@ -8,6 +8,27 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val sdkRootPath = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME")
+val sdkCmakeDir = sdkRootPath?.let { file("$it/cmake") }
+val sdkNdkDir = sdkRootPath?.let { file("$it/ndk") }
+val hasNdk = !System.getenv("ANDROID_NDK_HOME").isNullOrBlank() ||
+  !System.getenv("ANDROID_NDK_ROOT").isNullOrBlank() ||
+  (sdkNdkDir?.isDirectory == true && sdkNdkDir.listFiles()?.any { it.isDirectory } == true)
+val hasCmake = sdkCmakeDir?.isDirectory == true && sdkCmakeDir.listFiles()?.any { it.isDirectory } == true
+val forceNativeBuild = System.getenv("FORCE_NATIVE_BUILD") == "true"
+val hasNdkAndCmake = forceNativeBuild || (hasNdk && hasCmake)
+val resolvedCmakeVersion = when {
+  sdkCmakeDir?.resolve("3.31.1")?.isDirectory == true -> "3.31.1"
+  else -> sdkCmakeDir?.listFiles()
+    ?.filter { it.isDirectory && Regex("""\d+\.\d+\.\d+""").matches(it.name) }
+    ?.map { it.name }
+    ?.maxWithOrNull(compareBy(
+      { it.substringBefore('.').toIntOrNull() ?: 0 },
+      { it.substringAfter('.').substringBefore('.').toIntOrNull() ?: 0 },
+      { it.substringAfterLast('.').toIntOrNull() ?: 0 }
+    )) ?: "3.31.1"
+}
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
@@ -20,6 +41,18 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    ndk {
+      abiFilters += listOf("arm64-v8a")
+    }
+    if (hasNdkAndCmake) {
+      externalNativeBuild {
+        cmake {
+          cppFlags += listOf("-std=c++20", "-fno-exceptions", "-fno-rtti", "-march=armv8.2-a+dotprod+fp16", "-O3")
+          arguments += listOf("-DANDROID_STL=c++_shared", "-DGGML_VULKAN=ON", "-DGGML_OPENMP=OFF")
+        }
+      }
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -62,6 +95,19 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+  if (hasNdkAndCmake) {
+    externalNativeBuild {
+      cmake {
+        path = file("../CMakeLists.txt")
+        version = resolvedCmakeVersion
+      }
+    }
+  }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
