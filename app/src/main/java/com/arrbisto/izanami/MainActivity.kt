@@ -49,6 +49,7 @@ import com.arrbisto.izanami.ui.tabs.ModelsTab
 import com.arrbisto.izanami.ui.tabs.OrbSkinTab
 import com.arrbisto.izanami.ui.tabs.PhysicsShaderSandboxTab
 import com.arrbisto.izanami.ui.tabs.PluginsManagerTab
+import com.arrbisto.izanami.ui.tabs.PolygonEngineTab
 import com.arrbisto.izanami.ui.tabs.ProjectsHubTab
 import com.arrbisto.izanami.ui.tabs.ReLabHubScreen
 import com.arrbisto.izanami.ui.tabs.ResearchScalerTab
@@ -258,6 +259,11 @@ private fun IzanamiRootApp(
             route == "assets" -> AssetsHubScreen(onBack = { pop() }, onHome = { goHome() })
             route == "cpp_libs" -> CppLibsManagerTab(onBack = { pop() }, onHome = { goHome() })
             route == "archive" -> ArchiveManagerTab(onBack = { pop() }, onHome = { goHome() })
+            route == "polygon" -> PolygonEngineTab(
+                onOpenVscodroid = { navigate("vscodroid") },
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
             route.startsWith("plugin/") -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             else -> FrostedLauncherScreen(onOpenRoute = { navigate(it) }, onStartOverlay = onStartOverlay)
         }

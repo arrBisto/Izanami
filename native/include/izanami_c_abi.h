@@ -165,7 +165,11 @@ typedef enum {
     VERIFIER_OP_ASM_ASSEMBLE = 3,
     VERIFIER_OP_ASM_DISASM = 4,
     VERIFIER_OP_BIN_SLICE = 5,
-    VERIFIER_OP_ASM_EMULATE = 6
+    VERIFIER_OP_ASM_EMULATE = 6,
+    VERIFIER_OP_TENSOR_COMPUTE = 7,
+    VERIFIER_OP_THEOREM_PROVE = 8,
+    VERIFIER_OP_ASM_LIFT_CPP = 9,
+    VERIFIER_OP_ASM_EMULATE_NEON = 10
 } verifier_opcode_t;
 
 typedef enum {
@@ -491,6 +495,52 @@ int32_t izanami_dsp_generate_sfx_wav(sfx_preset_t preset, float pitch_hz, float 
                                      uint32_t seed, const char* out_wav_path);
 int32_t izanami_pbr_generate_maps(const char* albedo_png_path, const char* out_normal_png,
                                   const char* out_roughness_png, float bump_strength);
+
+// v1.0 Polygon Cross-Language Transpiler, Advanced Theoretical Maths & NEON SIMD Assembly
+typedef enum {
+    POLY_LANG_CPP20 = 0,
+    POLY_LANG_RUST = 1,
+    POLY_LANG_PYTHON = 2,
+    POLY_LANG_KOTLIN = 3,
+    POLY_LANG_TYPESCRIPT = 4,
+    POLY_LANG_GO = 5,
+    POLY_LANG_CSHARP = 6,
+    POLY_LANG_GDSCRIPT = 7,
+    POLY_LANG_ASM_ARM64 = 8
+} polygon_lang_t;
+
+typedef struct {
+    const char* source_path;          // single file OR entire project directory in /shared/workspace
+    const char* output_dir;
+    polygon_lang_t source_lang;
+    polygon_lang_t target_lang;
+    bool preserve_zero_copy_patterns; // enforces apocrypha-cpp mmap/span idioms when targeting C++20/Rust
+    bool incorporate_math_and_re;     // auto-detects equations -> SymEngine/Eigen & binary slice hooks
+    bool run_build_and_audit_verify;  // compiles target & runs Code Auditor + equivalence check
+} polygon_job_pod_t;
+
+typedef enum {
+    ADV_MATH_SYMBOLIC_CALCULUS = 0,
+    ADV_MATH_TENSOR_RELATIVITY = 1,   // Christoffel symbols, Riemann/Ricci tensors, metric geodesics
+    ADV_MATH_PDE_TRANSFORMS = 2,      // Laplace, Fourier, differential equations, boundary problems
+    ADV_MATH_QUANTUM_ASTRO = 3,       // Schrodinger eigenstates, Friedmann cosmology, N-body relativistic
+    ADV_MATH_THEOREM_EQUIV_PROOF = 4  // Symbolic identity & theoretical derivation step-by-step proof
+} advanced_math_mode_t;
+
+// Polygon Cross-Language Transpiler & Project Converter
+int32_t izanami_polygon_analyze_project(const char* source_path, char* out_dep_graph_json, size_t buf_len);
+int32_t izanami_polygon_convert(const polygon_job_pod_t* job, char* out_report_json, size_t buf_len);
+
+// Upgraded Theoretical Maths, Tensor Calculus & Arbitrary-Precision Engine
+int32_t izanami_stem_solve_advanced(advanced_math_mode_t mode, int32_t precision_bits,
+                                    const char* expr_or_tensor_json,
+                                    char* out_proof_markdown, size_t buf_len, bool* out_verified);
+
+// Upgraded Assembly Engine (ARM64 NEON SIMD Vector Lanes + Assembly-to-C++20 Lifter)
+int32_t izanami_asm_emulate_with_neon(target_cpu_arch_t arch, const char* asm_or_hex,
+                                      char* out_gp_and_neon_json, size_t buf_len);
+int32_t izanami_asm_lift_to_cpp20(target_cpu_arch_t arch, const char* asm_or_hex,
+                                  char* out_cpp20_code, size_t buf_len);
 
 #ifdef __cplusplus
 }

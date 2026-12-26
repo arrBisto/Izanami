@@ -23,6 +23,7 @@
 #include "model_scanner.hpp"
 #include "offline_apk_builder.hpp"
 #include "plugin_forge.hpp"
+#include "polygon_transpiler.hpp"
 #include "procedural_media_dsp.hpp"
 #include "rag_indexer.hpp"
 #include "reflex_a11y.hpp"
@@ -93,6 +94,7 @@ struct IzanamiRuntime {
     izanami::BinaryAnalysisSuite binary_suite{scratchpad};
     izanami::GameRoiTelemetry game_roi{scratchpad};
     izanami::ProceduralMediaDsp media_dsp{scratchpad};
+    izanami::PolygonTranspiler polygon{scheduler, brain_local, code_auditor, verifier, scratchpad};
     std::string page0_markdown = "# IZANAMI PAGE 0\n- [SPEC-01] Core engine ready\n- [T-01] Awaiting directive\n";
     std::atomic<bool> initialized{false};
 
@@ -226,6 +228,7 @@ int32_t izanami_init(const char* workspace_dir, const char* models_dir, const iz
     g_rt->cpp_libs.set_workspace_dir(g_rt->workspace_dir);
     g_rt->apk_builder.set_workspace_dir(g_rt->workspace_dir);
     g_rt->binary_suite.set_workspace_dir(g_rt->workspace_dir);
+    g_rt->polygon.set_workspace_and_models(g_rt->workspace_dir, g_rt->models_dir);
     g_rt->start_inference_worker();
     g_rt->initialized.store(true);
 
@@ -819,6 +822,36 @@ int32_t izanami_pbr_generate_maps(const char* albedo_png_path, const char* out_n
                                   const char* out_roughness_png, float bump_strength) {
     if (!g_rt) return IZANAMI_ERR_NOT_INIT;
     return g_rt->media_dsp.generate_pbr_maps(albedo_png_path, out_normal_png, out_roughness_png, bump_strength);
+}
+
+// v1.0 C ABI Exports — Polygon Cross-Language Transpiler, Advanced Maths & NEON SIMD Assembly
+int32_t izanami_polygon_analyze_project(const char* source_path, char* out_dep_graph_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->polygon.analyze_project(source_path, out_dep_graph_json, buf_len);
+}
+
+int32_t izanami_polygon_convert(const polygon_job_pod_t* job, char* out_report_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->polygon.convert(job, out_report_json, buf_len);
+}
+
+int32_t izanami_stem_solve_advanced(advanced_math_mode_t mode, int32_t precision_bits,
+                                    const char* expr_or_tensor_json,
+                                    char* out_proof_markdown, size_t buf_len, bool* out_verified) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return izanami::StemMathEngine::solve_advanced(mode, precision_bits, expr_or_tensor_json, out_proof_markdown, buf_len, out_verified);
+}
+
+int32_t izanami_asm_emulate_with_neon(target_cpu_arch_t arch, const char* asm_or_hex,
+                                      char* out_gp_and_neon_json, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->verifier.exec(VERIFIER_OP_ASM_EMULATE_NEON, arch, asm_or_hex, out_gp_and_neon_json, buf_len);
+}
+
+int32_t izanami_asm_lift_to_cpp20(target_cpu_arch_t arch, const char* asm_or_hex,
+                                  char* out_cpp20_code, size_t buf_len) {
+    if (!g_rt) return IZANAMI_ERR_NOT_INIT;
+    return g_rt->polygon.lift_asm_to_cpp20(arch, asm_or_hex, out_cpp20_code, buf_len);
 }
 
 } // extern "C"

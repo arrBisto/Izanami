@@ -143,6 +143,7 @@ add_library(izanami_core SHARED
     native/src/binary_analysis_suite.cpp
     native/src/game_roi_telemetry.cpp
     native/src/procedural_media_dsp.cpp
+    native/src/polygon_transpiler.cpp
 )
 
 target_include_directories(izanami_core PUBLIC native/include)
@@ -174,6 +175,20 @@ if(IZANAMI_HAVE_ONNX)
     target_compile_definitions(izanami_core PRIVATE IZANAMI_WITH_ONNXRUNTIME=1)
 endif()
 
+# Optional arbitrary-precision MPFR/GMP and tree-sitter linking when available on target sysroot
+find_library(IZANAMI_MPFR_LIB mpfr)
+find_library(IZANAMI_GMP_LIB gmp)
+if(IZANAMI_MPFR_LIB AND IZANAMI_GMP_LIB)
+    target_link_libraries(izanami_core PRIVATE ${IZANAMI_MPFR_LIB} ${IZANAMI_GMP_LIB})
+    target_compile_definitions(izanami_core PRIVATE IZANAMI_WITH_MPFR=1)
+endif()
+
+find_library(IZANAMI_TREESITTER_LIB tree-sitter)
+if(IZANAMI_TREESITTER_LIB)
+    target_link_libraries(izanami_core PRIVATE ${IZANAMI_TREESITTER_LIB})
+    target_compile_definitions(izanami_core PRIVATE IZANAMI_WITH_TREE_SITTER=1)
+endif()
+
 if(IZANAMI_BUILD_DAEMON)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(CAPSTONE REQUIRED capstone)
@@ -199,4 +214,15 @@ if(IZANAMI_BUILD_DAEMON)
         ${SYMENGINE_LIBRARIES}
         pthread
     )
+    find_library(IZANAMI_DAEMON_MPFR mpfr)
+    find_library(IZANAMI_DAEMON_GMP gmp)
+    if(IZANAMI_DAEMON_MPFR AND IZANAMI_DAEMON_GMP)
+        target_link_libraries(izanami_verifierd PRIVATE ${IZANAMI_DAEMON_MPFR} ${IZANAMI_DAEMON_GMP})
+        target_compile_definitions(izanami_verifierd PRIVATE IZANAMI_WITH_MPFR=1)
+    endif()
+    find_library(IZANAMI_DAEMON_GINAC ginac)
+    if(IZANAMI_DAEMON_GINAC)
+        target_link_libraries(izanami_verifierd PRIVATE ${IZANAMI_DAEMON_GINAC})
+        target_compile_definitions(izanami_verifierd PRIVATE IZANAMI_WITH_GINAC=1)
+    endif()
 endif()
