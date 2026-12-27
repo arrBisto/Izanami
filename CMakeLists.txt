@@ -7,9 +7,20 @@ set(CMAKE_C_STANDARD 11)
 
 option(IZANAMI_BUILD_DAEMON "Build standalone Linux/proot izanami_verifierd daemon" OFF)
 
-if(ANDROID AND (CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "arm64-v8a"))
-    add_compile_options(-march=armv8.2-a+dotprod+fp16 -O3 -fvisibility=hidden)
+if(ANDROID)
+    # Allow host shader generators/tools (e.g. glslc, vulkan-shaders-gen) to resolve while libraries/headers stay in the NDK sysroot
+    set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM BOTH)
+    if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "arm64-v8a")
+        add_compile_options(-march=armv8.2-a+dotprod+fp16 -O3 -fvisibility=hidden)
+        # Prevent libopus (if pulled by any subproject) from failing cross-compile on RTCD checks; NEON is mandatory on arm64-v8a
+        set(OPUS_PRESUME_NEON ON CACHE BOOL "" FORCE)
+        set(OPUS_MAY_HAVE_NEON OFF CACHE BOOL "" FORCE)
+        set(OPUS_DISABLE_INTRINSICS OFF CACHE BOOL "" FORCE)
+    endif()
 endif()
+
+set(IZANAMI_CMAKE_SHIMS "${CMAKE_BINARY_DIR}/izanami_cmake_shims")
+file(MAKE_DIRECTORY "${IZANAMI_CMAKE_SHIMS}/ggml" "${IZANAMI_CMAKE_SHIMS}/mbedtls")
 
 include(FetchContent)
 
@@ -37,9 +48,28 @@ FetchContent_Declare(llama_cpp
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN ON CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(llama_cpp)
+
+# Reuse llama.cpp's ggml target inside stable-diffusion.cpp to prevent duplicate target collisions
+file(WRITE "${IZANAMI_CMAKE_SHIMS}/ggml/ggmlConfig.cmake"
+"set(ggml_FOUND TRUE)
+set(GGML_FOUND TRUE)
+set(ggml_VERSION \"0.9.0\")
+set(GGML_VERSION \"0.9.0\")
+if(TARGET ggml)
+    set(GGML_LIBRARIES ggml)
+    set(ggml_LIBRARIES ggml)
+endif()
+if(EXISTS \"${llama_cpp_SOURCE_DIR}/ggml/include\")
+    set(GGML_INCLUDE_DIRS \"${llama_cpp_SOURCE_DIR}/ggml/include\")
+    set(ggml_INCLUDE_DIRS \"${llama_cpp_SOURCE_DIR}/ggml/include\")
+endif()
+")
 
 FetchContent_Declare(stable_diffusion_cpp
     GIT_REPOSITORY https://github.com/leejet/stable-diffusion.cpp.git
@@ -47,6 +77,17 @@ FetchContent_Declare(stable_diffusion_cpp
 )
 set(SD_VULKAN ON CACHE BOOL "" FORCE)
 set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(SD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SD_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(SD_BUILD_PCH OFF CACHE BOOL "" FORCE)
+set(SD_OPENSSL OFF CACHE BOOL "" FORCE)
+set(SD_WEBP OFF CACHE BOOL "" FORCE)
+set(SD_WEBM OFF CACHE BOOL "" FORCE)
+set(SD_OPUS OFF CACHE BOOL "" FORCE)
+set(SD_USE_SYSTEM_GGML ON CACHE BOOL "" FORCE)
+set(SD_USE_UPSTREAM_GGML ON CACHE BOOL "" FORCE)
+set(SD_GGML_SOURCE_DIR "${llama_cpp_SOURCE_DIR}/ggml" CACHE PATH "" FORCE)
+set(ggml_DIR "${IZANAMI_CMAKE_SHIMS}/ggml" CACHE PATH "" FORCE)
 FetchContent_MakeAvailable(stable_diffusion_cpp)
 
 FetchContent_Declare(eigen
@@ -65,15 +106,53 @@ set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(mbedtls)
 
+# Expose FetchContent-built mbedtls targets so curl's FindMbedTLS.cmake resolves them without system packages
+file(WRITE "${IZANAMI_CMAKE_SHIMS}/mbedtls/MbedTLSConfig.cmake"
+"set(MbedTLS_FOUND TRUE)
+set(MBEDTLS_FOUND TRUE)
+set(MbedTLS_VERSION \"3.6.2\")
+set(MBEDTLS_VERSION \"3.6.2\")
+set(MBEDTLS_INCLUDE_DIR \"${mbedtls_SOURCE_DIR}/include\")
+set(MBEDTLS_INCLUDE_DIRS \"${mbedtls_SOURCE_DIR}/include\")
+set(MBEDTLS_LIBRARY mbedtls)
+set(MBEDX509_LIBRARY mbedx509)
+set(MBEDCRYPTO_LIBRARY mbedcrypto)
+set(MBEDTLS_LIBRARIES mbedtls mbedx509 mbedcrypto)
+if(TARGET mbedtls AND NOT TARGET MbedTLS::mbedtls)
+    add_library(MbedTLS::mbedtls ALIAS mbedtls)
+endif()
+if(TARGET mbedx509 AND NOT TARGET MbedTLS::mbedx509)
+    add_library(MbedTLS::mbedx509 ALIAS mbedx509)
+endif()
+if(TARGET mbedcrypto AND NOT TARGET MbedTLS::mbedcrypto)
+    add_library(MbedTLS::mbedcrypto ALIAS mbedcrypto)
+endif()
+")
+
 FetchContent_Declare(curl
     GIT_REPOSITORY https://github.com/curl/curl.git
     GIT_TAG curl-8_11_1
 )
 set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(CURL_ENABLE_SSL ON CACHE BOOL "" FORCE)
 set(CURL_USE_MBEDTLS ON CACHE BOOL "" FORCE)
 set(CURL_USE_OPENSSL OFF CACHE BOOL "" FORCE)
+set(CURL_USE_CMAKECONFIG ON CACHE BOOL "" FORCE)
+set(CURL_USE_PKGCONFIG OFF CACHE BOOL "" FORCE)
+set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
+set(CURL_USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
+set(CURL_USE_LIBSSH2 OFF CACHE BOOL "" FORCE)
+set(CURL_DISABLE_LDAP ON CACHE BOOL "" FORCE)
+set(CURL_ZLIB OFF CACHE BOOL "" FORCE)
+set(CURL_BROTLI OFF CACHE BOOL "" FORCE)
+set(CURL_ZSTD OFF CACHE BOOL "" FORCE)
 set(HTTP_ONLY ON CACHE BOOL "" FORCE)
+set(MbedTLS_DIR "${IZANAMI_CMAKE_SHIMS}/mbedtls" CACHE PATH "" FORCE)
+set(MBEDTLS_INCLUDE_DIR "${mbedtls_SOURCE_DIR}/include" CACHE PATH "" FORCE)
+set(MBEDTLS_LIBRARY mbedtls CACHE STRING "" FORCE)
+set(MBEDX509_LIBRARY mbedx509 CACHE STRING "" FORCE)
+set(MBEDCRYPTO_LIBRARY mbedcrypto CACHE STRING "" FORCE)
 FetchContent_MakeAvailable(curl)
 
 FetchContent_Declare(libsodium_cmake

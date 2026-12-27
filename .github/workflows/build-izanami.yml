@@ -112,6 +112,20 @@ jobs:
           echo "Installing ${TARGET_BT}"
           "${SDKMANAGER}" "${TARGET_BT}"
 
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan-dev glslang-tools spirv-tools
+
+          GLSLC_BIN="$(command -v glslc || true)"
+          if [ -z "${GLSLC_BIN}" ] && [ -x "${NDK_DIR}/shader-tools/linux-x86_64/glslc" ]; then
+            GLSLC_BIN="${NDK_DIR}/shader-tools/linux-x86_64/glslc"
+          fi
+          if [ -n "${GLSLC_BIN}" ]; then
+            echo "VULKAN_GLSLC_EXECUTABLE=${GLSLC_BIN}" >> "${GITHUB_ENV}"
+            echo "Using glslc: ${GLSLC_BIN}"
+          else
+            echo "WARNING: glslc not found; CMake will search PATH."
+          fi
+
       - name: Cache Gradle & native build state
         uses: actions/cache@v4
         with:
@@ -173,6 +187,15 @@ jobs:
       - name: Build arm64-v8a Debug APK
         shell: bash
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Dump CMake configure logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          find app/.cxx -type f \( -name 'CMakeError.log' -o -name 'CMakeConfigureLog.yaml' -o -name 'stdout*.txt' -o -name 'stderr*.txt' \) 2>/dev/null | while read -r f; do
+            echo "===== ${f} (tail 150) ====="
+            tail -n 150 "${f}" || true
+          done
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

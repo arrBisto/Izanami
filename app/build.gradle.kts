@@ -29,9 +29,33 @@ val resolvedCmakeVersion = when {
     )) ?: "3.31.1"
 }
 
+val resolvedNdkVersion = when {
+  sdkNdkDir?.resolve("27.0.12077973")?.isDirectory == true -> "27.0.12077973"
+  !System.getenv("ANDROID_NDK_HOME").isNullOrBlank() -> file(System.getenv("ANDROID_NDK_HOME")).name
+  !System.getenv("ANDROID_NDK_ROOT").isNullOrBlank() -> file(System.getenv("ANDROID_NDK_ROOT")).name
+  else -> sdkNdkDir?.listFiles()
+    ?.filter { it.isDirectory && Regex("""\d+\.\d+\.\d+""").matches(it.name) }
+    ?.map { it.name }
+    ?.maxWithOrNull(compareBy(
+      { it.substringBefore('.').toIntOrNull() ?: 0 },
+      { it.substringAfter('.').substringBefore('.').toIntOrNull() ?: 0 },
+      { it.substringAfterLast('.').toIntOrNull() ?: 0 }
+    )) ?: "27.0.12077973"
+}
+val vulkanGlslcPath = System.getenv("VULKAN_GLSLC_EXECUTABLE")
+  ?.takeIf { it.isNotBlank() && file(it).isFile }
+  ?: listOfNotNull(
+    System.getenv("ANDROID_NDK_HOME")?.let { "$it/shader-tools/linux-x86_64/glslc" },
+    System.getenv("ANDROID_NDK_ROOT")?.let { "$it/shader-tools/linux-x86_64/glslc" },
+    sdkNdkDir?.resolve("$resolvedNdkVersion/shader-tools/linux-x86_64/glslc")?.path
+  ).firstOrNull { file(it).isFile }
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
+  if (hasNdkAndCmake) {
+    ndkVersion = resolvedNdkVersion
+  }
 
   defaultConfig {
     applicationId = "com.aistudio.izanami.kxrvmq"
@@ -48,8 +72,20 @@ android {
     if (hasNdkAndCmake) {
       externalNativeBuild {
         cmake {
-          cppFlags += listOf("-std=c++20", "-fno-exceptions", "-fno-rtti", "-march=armv8.2-a+dotprod+fp16", "-O3")
-          arguments += listOf("-DANDROID_STL=c++_shared", "-DGGML_VULKAN=ON", "-DGGML_OPENMP=OFF")
+          // Keep -fno-exceptions/-fno-rtti scoped strictly to izanami_core in CMakeLists.txt so FetchContent deps (llama.cpp, stable-diffusion.cpp) still compile cleanly
+          cppFlags += listOf("-std=c++20", "-march=armv8.2-a+dotprod+fp16", "-O3")
+          arguments += listOf(
+            "-DANDROID_STL=c++_shared",
+            "-DGGML_VULKAN=ON",
+            "-DGGML_OPENMP=OFF",
+            "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=BOTH",
+            "-DOPUS_PRESUME_NEON=ON",
+            "-DOPUS_MAY_HAVE_NEON=OFF",
+            "-DSD_OPUS=OFF",
+            "-DSD_WEBM=OFF",
+            "-DSD_WEBP=OFF",
+            "-DSD_OPENSSL=OFF"
+          ) + listOfNotNull(vulkanGlslcPath?.let { "-DVulkan_GLSLC_EXECUTABLE=$it" })
         }
       }
     }
