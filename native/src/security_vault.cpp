@@ -5,6 +5,7 @@
 #include <cstring>
 #include <fstream>
 #include <sodium.h>
+#include <utility>
 
 namespace izanami {
 

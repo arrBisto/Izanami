@@ -6,6 +6,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 
 option(IZANAMI_BUILD_DAEMON "Build standalone Linux/proot izanami_verifierd daemon" OFF)
+option(IZANAMI_WITH_STABLE_DIFFUSION "Fetch and build stable-diffusion.cpp (opt-in)" OFF)
+
+# Link all dependencies statically with -fPIC into libizanami_core.so so no unbundled .so files are missing at runtime
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(ANDROID)
     # Allow host shader generators/tools (e.g. glslc, vulkan-shaders-gen) to resolve while libraries/headers stay in the NDK sysroot
@@ -48,15 +53,20 @@ FetchContent_Declare(llama_cpp
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_MTMD OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(GGML_VULKAN ON CACHE BOOL "" FORCE)
+set(GGML_VULKAN_RUN_TESTS OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(llama_cpp)
 
-# Reuse llama.cpp's ggml target inside stable-diffusion.cpp to prevent duplicate target collisions
-file(WRITE "${IZANAMI_CMAKE_SHIMS}/ggml/ggmlConfig.cmake"
+if(IZANAMI_WITH_STABLE_DIFFUSION)
+    # Reuse llama.cpp's ggml target inside stable-diffusion.cpp to prevent duplicate target collisions
+    file(WRITE "${IZANAMI_CMAKE_SHIMS}/ggml/ggmlConfig.cmake"
 "set(ggml_FOUND TRUE)
 set(GGML_FOUND TRUE)
 set(ggml_VERSION \"0.9.0\")
@@ -71,24 +81,25 @@ if(EXISTS \"${llama_cpp_SOURCE_DIR}/ggml/include\")
 endif()
 ")
 
-FetchContent_Declare(stable_diffusion_cpp
-    GIT_REPOSITORY https://github.com/leejet/stable-diffusion.cpp.git
-    GIT_TAG master
-)
-set(SD_VULKAN ON CACHE BOOL "" FORCE)
-set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(SD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(SD_BUILD_SERVER OFF CACHE BOOL "" FORCE)
-set(SD_BUILD_PCH OFF CACHE BOOL "" FORCE)
-set(SD_OPENSSL OFF CACHE BOOL "" FORCE)
-set(SD_WEBP OFF CACHE BOOL "" FORCE)
-set(SD_WEBM OFF CACHE BOOL "" FORCE)
-set(SD_OPUS OFF CACHE BOOL "" FORCE)
-set(SD_USE_SYSTEM_GGML ON CACHE BOOL "" FORCE)
-set(SD_USE_UPSTREAM_GGML ON CACHE BOOL "" FORCE)
-set(SD_GGML_SOURCE_DIR "${llama_cpp_SOURCE_DIR}/ggml" CACHE PATH "" FORCE)
-set(ggml_DIR "${IZANAMI_CMAKE_SHIMS}/ggml" CACHE PATH "" FORCE)
-FetchContent_MakeAvailable(stable_diffusion_cpp)
+    FetchContent_Declare(stable_diffusion_cpp
+        GIT_REPOSITORY https://github.com/leejet/stable-diffusion.cpp.git
+        GIT_TAG master
+    )
+    set(SD_VULKAN ON CACHE BOOL "" FORCE)
+    set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(SD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(SD_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+    set(SD_BUILD_PCH OFF CACHE BOOL "" FORCE)
+    set(SD_OPENSSL OFF CACHE BOOL "" FORCE)
+    set(SD_WEBP OFF CACHE BOOL "" FORCE)
+    set(SD_WEBM OFF CACHE BOOL "" FORCE)
+    set(SD_OPUS OFF CACHE BOOL "" FORCE)
+    set(SD_USE_SYSTEM_GGML ON CACHE BOOL "" FORCE)
+    set(SD_USE_UPSTREAM_GGML ON CACHE BOOL "" FORCE)
+    set(SD_GGML_SOURCE_DIR "${llama_cpp_SOURCE_DIR}/ggml" CACHE PATH "" FORCE)
+    set(ggml_DIR "${IZANAMI_CMAKE_SHIMS}/ggml" CACHE PATH "" FORCE)
+    FetchContent_MakeAvailable(stable_diffusion_cpp)
+endif()
 
 FetchContent_Declare(eigen
     GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
@@ -104,6 +115,7 @@ FetchContent_Declare(mbedtls
 )
 set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(mbedtls)
 
 # Expose FetchContent-built mbedtls targets so curl's FindMbedTLS.cmake resolves them without system packages
@@ -230,15 +242,9 @@ target_compile_definitions(izanami_core PRIVATE IZANAMI_HAS_LLAMA=1 IZANAMI_WITH
 target_compile_options(izanami_core PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
 
 target_link_libraries(izanami_core PRIVATE
-    cordis::cordis-cpp
-    apocrypha
     llama
-    mtmd
-    stable-diffusion
-    Eigen3::Eigen
     sodium
     miniz
-    libcurl
     mbedtls
     mbedx509
     mbedcrypto
@@ -248,6 +254,27 @@ target_link_libraries(izanami_core PRIVATE
     dl
     pthread
 )
+
+if(TARGET cordis::cordis-cpp)
+    target_link_libraries(izanami_core PRIVATE cordis::cordis-cpp)
+endif()
+if(TARGET apocrypha)
+    target_link_libraries(izanami_core PRIVATE apocrypha)
+endif()
+if(TARGET mtmd)
+    target_link_libraries(izanami_core PRIVATE mtmd)
+endif()
+if(IZANAMI_WITH_STABLE_DIFFUSION AND TARGET stable-diffusion)
+    target_link_libraries(izanami_core PRIVATE stable-diffusion)
+endif()
+if(TARGET Eigen3::Eigen)
+    target_link_libraries(izanami_core PRIVATE Eigen3::Eigen)
+endif()
+if(TARGET CURL::libcurl)
+    target_link_libraries(izanami_core PRIVATE CURL::libcurl)
+elseif(TARGET libcurl)
+    target_link_libraries(izanami_core PRIVATE libcurl)
+endif()
 
 if(IZANAMI_HAVE_ONNX)
     target_link_libraries(izanami_core PRIVATE onnxruntime)

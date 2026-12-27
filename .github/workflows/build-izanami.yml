@@ -122,6 +122,7 @@ jobs:
           if [ -n "${GLSLC_BIN}" ]; then
             echo "VULKAN_GLSLC_EXECUTABLE=${GLSLC_BIN}" >> "${GITHUB_ENV}"
             echo "Using glslc: ${GLSLC_BIN}"
+            "${GLSLC_BIN}" --version || true
           else
             echo "WARNING: glslc not found; CMake will search PATH."
           fi
@@ -186,15 +187,21 @@ jobs:
 
       - name: Build arm64-v8a Debug APK
         shell: bash
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Dump CMake configure logs on failure
         if: failure()
         shell: bash
         run: |
+          if [ -f build.log ]; then
+            echo "===== BUILD ERROR SUMMARY (matching error lines) ====="
+            grep -nE '(CMake Error|FAILED:|fatal error:|error:|undefined reference|ld\.lld:|Could NOT find|No rule to make target|does not contain a target|not found)' build.log | tail -n 120 || true
+          fi
           find app/.cxx -type f \( -name 'CMakeError.log' -o -name 'CMakeConfigureLog.yaml' -o -name 'stdout*.txt' -o -name 'stderr*.txt' \) 2>/dev/null | while read -r f; do
-            echo "===== ${f} (tail 150) ====="
-            tail -n 150 "${f}" || true
+            echo "===== ${f} (tail 120) ====="
+            tail -n 120 "${f}" || true
           done
 
       - name: Upload Debug APK artifact
