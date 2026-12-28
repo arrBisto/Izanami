@@ -201,7 +201,7 @@ int32_t ArchiveZipEngine::extract(const char* archive_path, const char* dest_dir
     }
 
     mz_zip_reader_end(&zip);
-    scratchpad_.post("proot", "archive.unzip", "Extracted " + std::to_string(extracted_files) + " files safely.");
+    scratchpad_.post("proot", "archive.unzip", ("Extracted " + std::to_string(extracted_files) + " files safely.").c_str());
     return IZANAMI_OK;
 }
 
@@ -256,7 +256,7 @@ int32_t ArchiveZipEngine::compress(const char* source_dir_or_file, const char* o
     mz_zip_writer_end(&zip);
     if (!finalized) return IZANAMI_ERR_INTERNAL;
 
-    scratchpad_.post("proot", "archive.zip", "Compressed " + std::to_string(added) + " entries -> " + out_p.filename().string());
+    scratchpad_.post("proot", "archive.zip", ("Compressed " + std::to_string(added) + " entries -> " + out_p.filename().string()).c_str());
     return IZANAMI_OK;
 }
 

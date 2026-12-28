@@ -66,4 +66,23 @@ class IzanamiContractAuditTest {
         assertTrue("brain_local.cpp should use LLAMA_LOAD_MODE_MMAP", brainLocal.contains("LLAMA_LOAD_MODE_MMAP"))
         assertTrue("brain_local.cpp must not use removed use_mmap", !brainLocal.contains("mparams.use_mmap"))
     }
+
+    @Test
+    fun scratchpadPostCallsPassCStrings() {
+        val root = findRepoRoot() ?: return
+        val cppFiles = File(root, "native/src").listFiles { f -> f.isFile && f.extension == "cpp" }.orEmpty()
+        val callPattern = Regex("""scratchpad_\.post\(([^;]+)\);""")
+        cppFiles.forEach { file ->
+            val src = file.readText()
+            callPattern.findAll(src).forEach { m ->
+                val call = m.groupValues[1]
+                if (call.contains("std::string") || call.contains("std::to_string") || call.contains(" + ")) {
+                    assertTrue(
+                        "${file.name}: scratchpad_.post() must pass .c_str() -> $call",
+                        call.contains(".c_str()")
+                    )
+                }
+            }
+        }
+    }
 }

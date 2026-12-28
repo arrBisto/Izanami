@@ -696,9 +696,9 @@ int32_t PolygonTranspiler::convert(const polygon_job_pod_t* job,
     const bool all_verified = job->run_build_and_audit_verify && (total_audit_criticals == 0) && build_tool_ok && !file_reports.empty();
 
     scratchpad_.post("polygon", "engine.polygon",
-                     std::string("Converted ") + std::to_string(file_reports.size()) + " files " +
-                     lang_name(job->source_lang) + "->" + lang_name(job->target_lang) +
-                     " verified=" + (all_verified ? "true" : "false"));
+                     (std::string("Converted ") + std::to_string(file_reports.size()) + " files " +
+                      lang_name(job->source_lang) + "->" + lang_name(job->target_lang) +
+                      " verified=" + (all_verified ? "true" : "false")).c_str());
 
     // Explicit settle triggers automatic restoration to default home model (Gemma-4-E4B-Uncensored)
     guard.settle();

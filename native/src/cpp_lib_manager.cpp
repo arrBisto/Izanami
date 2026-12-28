@@ -359,7 +359,7 @@ int32_t CppLibManager::install_from_git(const char* lib_id,
     installed_.push_back(std::move(rec));
     save_registry_locked();
 
-    scratchpad_.post("proot", "cpplib.manager", std::string("Registered C++ library: ") + lib_id + "@" + git_tag);
+    scratchpad_.post("proot", "cpplib.manager", (std::string("Registered C++ library: ") + lib_id + "@" + git_tag).c_str());
     if (out_build_log && log_len > 0) {
         write_cstr(log, out_build_log, log_len);
     }
@@ -411,7 +411,7 @@ int32_t CppLibManager::remove(const char* lib_id) noexcept {
         installed_.end());
     save_registry_locked();
     if (installed_.size() != before) {
-        scratchpad_.post("proot", "cpplib.manager", std::string("Removed C++ library: ") + lib_id);
+        scratchpad_.post("proot", "cpplib.manager", (std::string("Removed C++ library: ") + lib_id).c_str());
     }
     return IZANAMI_OK;
 }

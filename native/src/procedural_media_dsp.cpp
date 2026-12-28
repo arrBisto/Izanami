@@ -143,7 +143,7 @@ int32_t ProceduralMediaDsp::generate_sfx_wav(sfx_preset_t preset,
     ofs.write(reinterpret_cast<const char*>(pcm.data()), static_cast<std::streamsize>(data_bytes));
     if (!ofs.good()) return IZANAMI_ERR_INTERNAL;
 
-    scratchpad_.post("proot", "dsp.sfx", "Generated SFX WAV -> " + p.filename().string());
+    scratchpad_.post("proot", "dsp.sfx", ("Generated SFX WAV -> " + p.filename().string()).c_str());
     return IZANAMI_OK;
 }
 
@@ -217,7 +217,7 @@ int32_t ProceduralMediaDsp::generate_pbr_maps(const char* albedo_png_path,
         }
     }
 
-    scratchpad_.post("proot", "dsp.pbr", "Generated PBR normal & roughness maps (strength=" + std::to_string(strength) + ")");
+    scratchpad_.post("proot", "dsp.pbr", ("Generated PBR normal & roughness maps (strength=" + std::to_string(strength) + ")").c_str());
     return IZANAMI_OK;
 }
 

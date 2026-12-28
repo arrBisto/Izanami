@@ -28,7 +28,7 @@ int32_t GameRoiTelemetry::set_roi_boxes(const hud_roi_box_pod_t* boxes, size_t c
         rec.watch_label = boxes[i].watch_label ? boxes[i].watch_label : "roi";
         roi_boxes_.push_back(std::move(rec));
     }
-    scratchpad_.post("vision", "game.roi", "Updated " + std::to_string(roi_boxes_.size()) + " HUD ROI watch boxes.");
+    scratchpad_.post("vision", "game.roi", ("Updated " + std::to_string(roi_boxes_.size()) + " HUD ROI watch boxes.").c_str());
     return IZANAMI_OK;
 }
 
@@ -82,8 +82,8 @@ int32_t GameRoiTelemetry::on_airtrigger_event(int32_t trigger_side, bool is_pres
         return IZANAMI_ERR_INVALID_ARG;
     }
     scratchpad_.post("vision", "hw.airtrigger",
-                     std::string(trigger_side == 0 ? "LEFT" : "RIGHT") +
-                     (is_pressed ? " DOWN" : " UP"));
+                     (std::string(trigger_side == 0 ? "LEFT" : "RIGHT") +
+                      (is_pressed ? " DOWN" : " UP")).c_str());
     return IZANAMI_OK;
 }
 

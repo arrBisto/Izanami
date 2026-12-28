@@ -93,7 +93,7 @@ int32_t OfflineApkBuilder::compile_offline(const char* project_dir,
     }
     log += "[apk-offline] Zero internet required. Ready for sandbox worker dispatch.\n";
 
-    scratchpad_.post("proot", "apk.offline", "Staged " + ptype + " APK build -> " + out_p.filename().string());
+    scratchpad_.post("proot", "apk.offline", ("Staged " + ptype + " APK build -> " + out_p.filename().string()).c_str());
     if (out_build_log && log_len > 0) {
         write_cstr(log, out_build_log, log_len);
     }
