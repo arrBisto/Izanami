@@ -72,6 +72,7 @@ android {
     if (hasNdkAndCmake) {
       externalNativeBuild {
         cmake {
+          targets += listOf("izanami_core")
           // Keep -fno-exceptions/-fno-rtti scoped strictly to izanami_core in CMakeLists.txt so FetchContent deps (llama.cpp, stable-diffusion.cpp) still compile cleanly
           cppFlags += listOf("-std=c++20", "-march=armv8.2-a+dotprod+fp16", "-O3")
           arguments += listOf(

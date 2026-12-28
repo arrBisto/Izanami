@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.28)
 project(izanami LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -32,6 +32,7 @@ include(FetchContent)
 FetchContent_Declare(cordis_cpp
     GIT_REPOSITORY https://github.com/arrBisto/Cordis-cpp.git
     GIT_TAG main
+    EXCLUDE_FROM_ALL
 )
 set(CORDIS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(CORDIS_BUILD_SHARED OFF CACHE BOOL "" FORCE)
@@ -40,6 +41,7 @@ FetchContent_MakeAvailable(cordis_cpp)
 FetchContent_Declare(apocrypha_cpp
     GIT_REPOSITORY https://github.com/arrBisto/apocrypha-cpp.git
     GIT_TAG main
+    EXCLUDE_FROM_ALL
 )
 set(APOCRYPHA_BUILD_DAEMON OFF CACHE BOOL "" FORCE)
 set(APOCRYPHA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -49,6 +51,7 @@ FetchContent_MakeAvailable(apocrypha_cpp)
 FetchContent_Declare(llama_cpp
     GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
     GIT_TAG master
+    EXCLUDE_FROM_ALL
 )
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -85,6 +88,7 @@ endif()
     FetchContent_Declare(stable_diffusion_cpp
         GIT_REPOSITORY https://github.com/leejet/stable-diffusion.cpp.git
         GIT_TAG master
+        EXCLUDE_FROM_ALL
     )
     set(SD_VULKAN ON CACHE BOOL "" FORCE)
     set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -105,8 +109,13 @@ endif()
 FetchContent_Declare(eigen
     GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
     GIT_TAG 3.4.0
+    EXCLUDE_FROM_ALL
 )
+set(EIGEN_BUILD_SPBENCH OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_BTL OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_DOC OFF CACHE BOOL "" FORCE)
+set(EIGEN_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
@@ -116,6 +125,7 @@ FetchContent_MakeAvailable(eigen)
 FetchContent_Declare(mbedtls
     GIT_REPOSITORY https://github.com/Mbed-TLS/mbedtls.git
     GIT_TAG v3.6.2
+    EXCLUDE_FROM_ALL
 )
 set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
@@ -148,6 +158,7 @@ endif()
 FetchContent_Declare(curl
     GIT_REPOSITORY https://github.com/curl/curl.git
     GIT_TAG curl-8_11_1
+    EXCLUDE_FROM_ALL
 )
 set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -181,6 +192,7 @@ FetchContent_MakeAvailable(curl)
 FetchContent_Declare(libsodium_cmake
     GIT_REPOSITORY https://github.com/robinlinden/libsodium-cmake.git
     GIT_TAG master
+    EXCLUDE_FROM_ALL
 )
 set(SODIUM_DISABLE_TESTS ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(libsodium_cmake)
@@ -188,6 +200,7 @@ FetchContent_MakeAvailable(libsodium_cmake)
 FetchContent_Declare(miniz
     GIT_REPOSITORY https://github.com/richgel999/miniz.git
     GIT_TAG 3.0.2
+    EXCLUDE_FROM_ALL
 )
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
