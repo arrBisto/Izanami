@@ -69,6 +69,7 @@ android {
     ndk {
       abiFilters += listOf("arm64-v8a")
     }
+    buildConfigField("boolean", "HAS_NATIVE_CORE", hasNdkAndCmake.toString())
     if (hasNdkAndCmake) {
       externalNativeBuild {
         cmake {

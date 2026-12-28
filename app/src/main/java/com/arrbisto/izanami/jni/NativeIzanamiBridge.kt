@@ -9,6 +9,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
+import com.example.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -443,27 +444,34 @@ object NativeIzanamiBridge {
     var nativeLibraryError: String? = null
         private set
 
-    val nativeLibraryLoaded: Boolean = try {
-        System.loadLibrary("izanami_core")
-        nativeLibraryError = null
-        Log.i(LOG_TAG, "Loaded libizanami_core.so (ABIs: $nativeSupportedAbis)")
-        true
-    } catch (e: UnsatisfiedLinkError) {
-        val detail = "${e.javaClass.simpleName}: ${e.message ?: "unknown linker failure"}"
+    val nativeLibraryLoaded: Boolean = if (!BuildConfig.HAS_NATIVE_CORE) {
+        val detail = "Not bundled in this build (APK compiled without Android NDK/CMake)"
         nativeLibraryError = detail
-        Log.e(LOG_TAG, "Failed to load libizanami_core.so (ABIs: $nativeSupportedAbis) -> $detail", e)
+        Log.w(LOG_TAG, "Skipping libizanami_core.so load: $detail (ABIs: $nativeSupportedAbis)")
         false
-    } catch (e: SecurityException) {
-        val detail = "${e.javaClass.simpleName}: ${e.message ?: "security manager blocked loadLibrary"}"
-        nativeLibraryError = detail
-        Log.e(LOG_TAG, "Blocked loading libizanami_core.so (ABIs: $nativeSupportedAbis) -> $detail", e)
-        false
+    } else {
+        try {
+            System.loadLibrary("izanami_core")
+            nativeLibraryError = null
+            Log.i(LOG_TAG, "Loaded libizanami_core.so (ABIs: $nativeSupportedAbis)")
+            true
+        } catch (e: UnsatisfiedLinkError) {
+            val detail = "${e.javaClass.simpleName}: ${e.message ?: "unknown linker failure"}"
+            nativeLibraryError = detail
+            Log.e(LOG_TAG, "Failed to load libizanami_core.so (ABIs: $nativeSupportedAbis) -> $detail", e)
+            false
+        } catch (e: SecurityException) {
+            val detail = "${e.javaClass.simpleName}: ${e.message ?: "security manager blocked loadLibrary"}"
+            nativeLibraryError = detail
+            Log.e(LOG_TAG, "Blocked loading libizanami_core.so (ABIs: $nativeSupportedAbis) -> $detail", e)
+            false
+        }
     }
 
     fun getNativeLinkDiagnostics(): String = if (nativeLibraryLoaded) {
         "libizanami_core.so loaded (device ABIs: $nativeSupportedAbis)"
     } else {
-        "libizanami_core.so failed to load: ${nativeLibraryError ?: "unknown error"} (device ABIs: $nativeSupportedAbis)"
+        "libizanami_core.so unavailable: ${nativeLibraryError ?: "unknown error"} (device ABIs: $nativeSupportedAbis)"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

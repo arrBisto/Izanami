@@ -136,7 +136,7 @@ int32_t BrainLocal::load_model(const char* gguf_path, const char* mmproj_path, i
     ensure_backend_initialized();
 
     llama_model_params mparams = llama_model_default_params();
-    mparams.use_mmap = true;
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
     mparams.n_gpu_layers = 99;
     model_ = llama_model_load_from_file(gguf_path, mparams);
     if (!model_) {
