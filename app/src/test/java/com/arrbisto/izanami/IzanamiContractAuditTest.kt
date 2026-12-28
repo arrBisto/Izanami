@@ -85,4 +85,19 @@ class IzanamiContractAuditTest {
             }
         }
     }
+
+    @Test
+    fun archiveZipDisablesMinizZlibMacroCollisionsAndVaultChecksSodiumInit() {
+        val root = findRepoRoot() ?: return
+        val zipSrc = File(root, "native/src/archive_zip_engine.cpp").readText()
+        val guardIdx = zipSrc.indexOf("#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES")
+        val incIdx = zipSrc.indexOf("#include <miniz.h>")
+        assertTrue("MINIZ_NO_ZLIB_COMPATIBLE_NAMES must be defined before #include <miniz.h>", guardIdx in 0 until incIdx)
+
+        val vaultSrc = File(root, "native/src/security_vault.cpp").readText()
+        assertTrue(
+            "sodium_init() return value must be checked to prevent -Wunused-result and init failures",
+            Regex("""if\s*\(\s*sodium_init\(\)\s*<\s*0\s*\)""").containsMatchIn(vaultSrc)
+        )
+    }
 }

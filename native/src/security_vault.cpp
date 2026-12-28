@@ -15,7 +15,7 @@ SecurityVault::~SecurityVault() noexcept {
 
 void SecurityVault::set_workspace_dir(const std::string& workspace_dir) noexcept {
     std::lock_guard<std::mutex> lock_guard(mutex_);
-    sodium_init();
+    if (sodium_init() < 0) return;
     vault_path_ = workspace_dir + "/vault.bin";
     load_vault_locked();
 }

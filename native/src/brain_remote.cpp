@@ -34,14 +34,15 @@ void BrainRemote::init(const std::string& workspace_dir) noexcept {
     const std::string path = workspace_dir + "/token_ledger.mmap";
     ledger_fd_ = open(path.c_str(), O_RDWR | O_CREAT, 0600);
     if (ledger_fd_ >= 0) {
-        ftruncate(ledger_fd_, sizeof(TokenLedgerFile));
-        void* p = mmap(nullptr, sizeof(TokenLedgerFile), PROT_READ | PROT_WRITE, MAP_SHARED, ledger_fd_, 0);
-        if (p != MAP_FAILED) {
-            ledger_ = static_cast<TokenLedgerFile*>(p);
-            if (ledger_->magic != 0x495A4E544F4B454EULL) {
-                *ledger_ = fallback_ledger_;
+        if (ftruncate(ledger_fd_, sizeof(TokenLedgerFile)) == 0) {
+            void* p = mmap(nullptr, sizeof(TokenLedgerFile), PROT_READ | PROT_WRITE, MAP_SHARED, ledger_fd_, 0);
+            if (p != MAP_FAILED) {
+                ledger_ = static_cast<TokenLedgerFile*>(p);
+                if (ledger_->magic != 0x495A4E544F4B454EULL) {
+                    *ledger_ = fallback_ledger_;
+                }
+                return;
             }
-            return;
         }
         close(ledger_fd_);
         ledger_fd_ = -1;

@@ -57,7 +57,10 @@ bool SparseMmapArena::open(const std::string& dir, const std::string& prefix, si
     emb_fd_ = ::open(emb_path.c_str(), O_RDWR | O_CREAT, 0600);
 
     if (data_fd_ < 0) return false;
-    ftruncate(data_fd_, static_cast<off_t>(data_cap_));
+    if (ftruncate(data_fd_, static_cast<off_t>(data_cap_)) != 0) {
+        close();
+        return false;
+    }
     void* mapped = mmap(nullptr, data_cap_, PROT_READ | PROT_WRITE, MAP_SHARED, data_fd_, 0);
     if (mapped == MAP_FAILED) {
         close();
