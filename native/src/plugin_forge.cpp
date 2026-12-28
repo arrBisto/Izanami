@@ -90,14 +90,14 @@ int32_t PluginForge::compile_and_load(const char* plugin_name,
         lp.tile_title = plugin_name;
         lp.tile_icon = "extension";
         lp.tile_route = std::string("plugin/") + plugin_name;
-        lp.tile.id = lp.tile_id.c_str();
-        lp.tile.title = lp.tile_title.c_str();
-        lp.tile.icon_name = lp.tile_icon.c_str();
         lp.tile.argb_tint = 0xFF3D5AFEu;
-        lp.tile.route = lp.tile_route.c_str();
         lp.tile.is_subhub = false;
         lp.tile.parent_hub_id = "";
-        plugins_[plugin_name] = std::move(lp);
+        auto& stored = (plugins_[plugin_name] = std::move(lp));
+        stored.tile.id = stored.tile_id.c_str();
+        stored.tile.title = stored.tile_title.c_str();
+        stored.tile.icon_name = stored.tile_icon.c_str();
+        stored.tile.route = stored.tile_route.c_str();
         cb = on_tiles_updated_;
     }
 

@@ -1,0 +1,69 @@
+package com.arrbisto.izanami
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.arrbisto.izanami.jni.NativeIzanamiBridge
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class IzanamiContractAuditTest {
+
+    private fun findRepoRoot(): File? {
+        var dir: File? = File(System.getProperty("user.dir") ?: ".")
+        repeat(4) {
+            if (dir != null && File(dir, "CMakeLists.txt").isFile && File(dir, "native/include/izanami_c_abi.h").isFile) {
+                return dir
+            }
+            dir = dir?.parentFile
+        }
+        return null
+    }
+
+    @Test
+    fun bridgeInitializesAndReportsDiagnosticsWithoutCrash() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        NativeIzanamiBridge.init(context)
+        val diag = NativeIzanamiBridge.getNativeLinkDiagnostics()
+        assertTrue("Diagnostics should mention libizanami_core.so", diag.contains("libizanami_core.so"))
+        assertEquals(9, NativeIzanamiBridge.getAbiVersion())
+    }
+
+    @Test
+    fun nativeAbiHeaderAndCmakeStaySynchronized() {
+        val root = findRepoRoot() ?: return
+        val header = File(root, "native/include/izanami_c_abi.h").readText()
+        val abiMatch = Regex("""#define\s+IZANAMI_ABI_VERSION\s+(\d+)""").find(header)
+        assertTrue("IZANAMI_ABI_VERSION missing", abiMatch != null)
+        assertEquals(
+            "Kotlin and C ABI versions must match",
+            abiMatch!!.groupValues[1].toInt(),
+            NativeIzanamiBridge.getAbiVersion()
+        )
+
+        val protoCount = Regex("""^IZANAMI_API\s+.+\s+izanami_[a-zA-Z0-9_]+\s*\(""", RegexOption.MULTILINE)
+            .findAll(header).count()
+        assertTrue("Expected >=100 IZANAMI_API exports, found $protoCount", protoCount >= 100)
+
+        val cmake = File(root, "CMakeLists.txt").readText()
+        val cppFiles = File(root, "native/src").listFiles { f -> f.isFile && f.extension == "cpp" }.orEmpty()
+        assertTrue("Expected native/src/*.cpp files", cppFiles.isNotEmpty())
+        cppFiles.forEach { file ->
+            assertTrue("CMakeLists.txt missing native/src/${file.name}", cmake.contains("native/src/${file.name}"))
+        }
+    }
+
+    @Test
+    fun nativeBrainUsesCurrentLlamaLoadModeApi() {
+        val root = findRepoRoot() ?: return
+        val brainLocal = File(root, "native/src/brain_local.cpp").readText()
+        assertTrue("brain_local.cpp should use LLAMA_LOAD_MODE_MMAP", brainLocal.contains("LLAMA_LOAD_MODE_MMAP"))
+        assertTrue("brain_local.cpp must not use removed use_mmap", !brainLocal.contains("mparams.use_mmap"))
+    }
+}

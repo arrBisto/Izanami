@@ -120,6 +120,7 @@ set(EIGEN_BUILD_BLAS OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_LAPACK OFF CACHE BOOL "" FORCE)
 set(EIGEN_BUILD_PKGCONFIG OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(CMAKE_DISABLE_FIND_PACKAGE_Fortran TRUE CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(eigen)
 
 FetchContent_Declare(mbedtls
@@ -265,6 +266,14 @@ target_include_directories(izanami_core PUBLIC native/include)
 target_compile_definitions(izanami_core PRIVATE IZANAMI_HAS_LLAMA=1 IZANAMI_WITH_CURL=1)
 target_compile_options(izanami_core PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra)
 
+find_package(Threads REQUIRED)
+
+if(TARGET CURL::libcurl)
+    target_link_libraries(izanami_core PRIVATE CURL::libcurl)
+elseif(TARGET libcurl)
+    target_link_libraries(izanami_core PRIVATE libcurl)
+endif()
+
 target_link_libraries(izanami_core PRIVATE
     llama
     sodium
@@ -276,8 +285,15 @@ target_link_libraries(izanami_core PRIVATE
     android
     jnigraphics
     dl
-    pthread
+    Threads::Threads
 )
+
+if(ANDROID)
+    find_library(IZANAMI_VULKAN_LIB vulkan)
+    if(IZANAMI_VULKAN_LIB)
+        target_link_libraries(izanami_core PRIVATE ${IZANAMI_VULKAN_LIB})
+    endif()
+endif()
 
 if(TARGET cordis::cordis-cpp)
     target_link_libraries(izanami_core PRIVATE cordis::cordis-cpp)
@@ -293,11 +309,6 @@ if(IZANAMI_WITH_STABLE_DIFFUSION AND TARGET stable-diffusion)
 endif()
 if(TARGET Eigen3::Eigen)
     target_link_libraries(izanami_core PRIVATE Eigen3::Eigen)
-endif()
-if(TARGET CURL::libcurl)
-    target_link_libraries(izanami_core PRIVATE CURL::libcurl)
-elseif(TARGET libcurl)
-    target_link_libraries(izanami_core PRIVATE libcurl)
 endif()
 
 if(IZANAMI_HAVE_ONNX)

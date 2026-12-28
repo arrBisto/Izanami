@@ -191,18 +191,65 @@ jobs:
           set -euo pipefail
           ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - name: Dump CMake configure logs on failure
+      - name: Verify native libizanami_core.so & ABI exports inside APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -z "${APK_PATH}" ]; then
+            echo "ERROR: Debug APK not found." >&2
+            exit 1
+          fi
+          echo "Inspecting APK: ${APK_PATH}"
+          unzip -l "${APK_PATH}" | grep 'lib/arm64-v8a/' || {
+            echo "ERROR: No arm64-v8a native libraries packaged in APK!" >&2
+            exit 1
+          }
+          unzip -l "${APK_PATH}" | grep -q 'lib/arm64-v8a/libizanami_core.so' || {
+            echo "ERROR: libizanami_core.so missing from APK!" >&2
+            exit 1
+          }
+          NM_BIN="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          if [ -x "${NM_BIN}" ]; then
+            TMP_SO="$(mktemp -d)"
+            unzip -oq "${APK_PATH}" 'lib/arm64-v8a/libizanami_core.so' -d "${TMP_SO}"
+            SO_FILE="${TMP_SO}/lib/arm64-v8a/libizanami_core.so"
+            echo "Checking exported C-ABI symbols in libizanami_core.so:"
+            "${NM_BIN}" -D --defined-only "${SO_FILE}" | grep -E ' izanami_(get_abi_version|init|shutdown)$'
+            EXPORTED_COUNT="$("${NM_BIN}" -D --defined-only "${SO_FILE}" | grep -c ' izanami_' || true)"
+            echo "Total exported izanami_* symbols: ${EXPORTED_COUNT}"
+            rm -rf "${TMP_SO}"
+            if [ "${EXPORTED_COUNT}" -lt 50 ]; then
+              echo "ERROR: Expected >=50 exported izanami_* symbols, found ${EXPORTED_COUNT}." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Dump exact build error summary on failure
         if: failure()
         shell: bash
         run: |
-          if [ -f build.log ]; then
-            echo "===== BUILD ERROR SUMMARY (matching error lines) ====="
-            grep -nE '(CMake Error|FAILED:|fatal error:|error:|undefined reference|ld\.lld:|Could NOT find|No rule to make target|does not contain a target|not found)' build.log | tail -n 120 || true
+          if [ -f build.log ] && grep -qE '(CMake Error|Configuring incomplete)' build.log; then
+            find app/.cxx -type f \( -name 'CMakeError.log' -o -name 'CMakeConfigureLog.yaml' \) 2>/dev/null | while read -r f; do
+              echo "===== ${f} (tail 60) ====="
+              tail -n 60 "${f}" || true
+            done
           fi
-          find app/.cxx -type f \( -name 'CMakeError.log' -o -name 'CMakeConfigureLog.yaml' -o -name 'stdout*.txt' -o -name 'stderr*.txt' \) 2>/dev/null | while read -r f; do
-            echo "===== ${f} (tail 120) ====="
-            tail -n 120 "${f}" || true
-          done
+          if [ -f build.log ]; then
+            echo "===== EXACT NINJA/COMPILER/LINKER ERRORS ====="
+            grep -nE -A 4 '(CMake Error|FAILED:|fatal error:|error:|undefined reference|duplicate symbol|ld\.lld:|Could NOT find|No rule to make target|does not contain a target)' build.log | tail -n 150 || true
+            echo "===== BUILD.LOG TAIL (last 80 lines) ====="
+            tail -n 80 build.log || true
+          fi
+
+      - name: Upload build.log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: izanami-build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4

@@ -7,6 +7,14 @@
 extern "C" {
 #endif
 
+#ifndef IZANAMI_API
+#if defined(__GNUC__) || defined(__clang__)
+#define IZANAMI_API __attribute__((visibility("default")))
+#else
+#define IZANAMI_API
+#endif
+#endif
+
 #define IZANAMI_ABI_VERSION 9
 
 typedef enum {
@@ -208,100 +216,100 @@ typedef struct {
 } izanami_host_callbacks_t;
 
 // Core Lifecycle (v0.1)
-int32_t izanami_get_abi_version(void);
-int32_t izanami_init(const char* workspace_dir, const char* models_dir, const izanami_host_callbacks_t* callbacks);
-void izanami_shutdown(void);
+IZANAMI_API int32_t izanami_get_abi_version(void);
+IZANAMI_API int32_t izanami_init(const char* workspace_dir, const char* models_dir, const izanami_host_callbacks_t* callbacks);
+IZANAMI_API void izanami_shutdown(void);
 
 // Prompt, Screen Observation & Fast Reflex (v0.1)
-int32_t izanami_submit_user_prompt(const char* utf8_prompt, bool agent_ui_mode);
-int32_t izanami_push_screen_state(const char* foreground_pkg, const ui_node_pod_t* nodes, size_t node_count);
-void izanami_interrupt_current_task(void);
+IZANAMI_API int32_t izanami_submit_user_prompt(const char* utf8_prompt, bool agent_ui_mode);
+IZANAMI_API int32_t izanami_push_screen_state(const char* foreground_pkg, const ui_node_pod_t* nodes, size_t node_count);
+IZANAMI_API void izanami_interrupt_current_task(void);
 
 // Model Folder Scanner & Sticky Single-Slot Switcher (v0.1)
-int32_t izanami_scan_model_folder(const char* folder_path, char* out_json_buf, size_t buf_len);
-int32_t izanami_select_active_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx);
-void izanami_unload_active_model(void);
+IZANAMI_API int32_t izanami_scan_model_folder(const char* folder_path, char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_select_active_model(const char* gguf_path, const char* mmproj_path, int32_t n_ctx);
+IZANAMI_API void izanami_unload_active_model(void);
 
 // Soul Matrix (v0.1)
-int32_t izanami_soul_set_baseline(const soul_vector_pod_t* baseline);
-int32_t izanami_soul_get_current(soul_vector_pod_t* out_current);
+IZANAMI_API int32_t izanami_soul_set_baseline(const soul_vector_pod_t* baseline);
+IZANAMI_API int32_t izanami_soul_get_current(soul_vector_pod_t* out_current);
 
 // Swarm Scratch Pad (v0.2)
-int32_t izanami_scratchpad_post(const char* channel, const char* author_fiber, const char* utf8_note);
-int32_t izanami_scratchpad_read(const char* channel, char* out_json_buf, size_t buf_len);
-int32_t izanami_scratchpad_clear_channel(const char* channel);
+IZANAMI_API int32_t izanami_scratchpad_post(const char* channel, const char* author_fiber, const char* utf8_note);
+IZANAMI_API int32_t izanami_scratchpad_read(const char* channel, char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_scratchpad_clear_channel(const char* channel);
 
 // Universal Gotcha Immune System (v0.2)
-int32_t izanami_gotcha_list(char* out_json_buf, size_t buf_len);
-int32_t izanami_gotcha_add_manual(const char* signature, const char* avoidance_rule);
-int32_t izanami_gotcha_delete(uint32_t gotcha_id);
+IZANAMI_API int32_t izanami_gotcha_list(char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_gotcha_add_manual(const char* signature, const char* avoidance_rule);
+IZANAMI_API int32_t izanami_gotcha_delete(uint32_t gotcha_id);
 
 // Hippocampus Skills & ECC Instincts (v0.2)
-int32_t izanami_skills_list(char* out_json_buf, size_t buf_len);
-int32_t izanami_hippocampus_consolidate_now(void);
+IZANAMI_API int32_t izanami_skills_list(char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_hippocampus_consolidate_now(void);
 
 // Zero-Copy Local RAG Indexer (v0.2)
-int32_t izanami_rag_index_folder(const char* folder_path, uint32_t* out_chunks_indexed);
-int32_t izanami_rag_query(const char* query_utf8, uint32_t top_k, char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_rag_index_folder(const char* folder_path, uint32_t* out_chunks_indexed);
+IZANAMI_API int32_t izanami_rag_query(const char* query_utf8, uint32_t top_k, char* out_json_buf, size_t buf_len);
 
 // Black Box Flight Recorder & Time-Travel Rollback (v0.2)
-uint64_t izanami_blackbox_create_checkpoint(const char* reason);
-int32_t izanami_blackbox_rollback(uint64_t checkpoint_id);
-int32_t izanami_blackbox_list_checkpoints(char* out_json_buf, size_t buf_len);
-int32_t izanami_blackbox_get_last_crash_report(char* out_json_buf, size_t buf_len);
+IZANAMI_API uint64_t izanami_blackbox_create_checkpoint(const char* reason);
+IZANAMI_API int32_t izanami_blackbox_rollback(uint64_t checkpoint_id);
+IZANAMI_API int32_t izanami_blackbox_list_checkpoints(char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_blackbox_get_last_crash_report(char* out_json_buf, size_t buf_len);
 
 // Voice, Full-Duplex, LipSync & Avatar Skin (v0.3)
-int32_t izanami_register_av_callbacks(on_avatar_morph_fn on_morph, on_tts_pcm_chunk_fn on_pcm, on_duplex_barge_in_fn on_barge_in);
-int32_t izanami_voice_set_config(const voice_config_pod_t* config);
-int32_t izanami_voice_push_mic_pcm(const int16_t* pcm_samples, size_t sample_count, int32_t sample_rate_hz);
-int32_t izanami_voice_speak_text(const char* utf8_text);
-void izanami_voice_stop_speaking(void);
-int32_t izanami_avatar_set_mode(avatar_display_mode_t mode);
-int32_t izanami_avatar_key_checkerboard_rgba(uint8_t* rgba_pixels, int32_t width, int32_t height, int32_t stride);
-int32_t izanami_avatar_set_anchors(avatar_display_mode_t mode, const avatar_anchor_pod_t* anchors);
-int32_t izanami_avatar_get_anchors(avatar_display_mode_t mode, avatar_anchor_pod_t* out_anchors);
+IZANAMI_API int32_t izanami_register_av_callbacks(on_avatar_morph_fn on_morph, on_tts_pcm_chunk_fn on_pcm, on_duplex_barge_in_fn on_barge_in);
+IZANAMI_API int32_t izanami_voice_set_config(const voice_config_pod_t* config);
+IZANAMI_API int32_t izanami_voice_push_mic_pcm(const int16_t* pcm_samples, size_t sample_count, int32_t sample_rate_hz);
+IZANAMI_API int32_t izanami_voice_speak_text(const char* utf8_text);
+IZANAMI_API void izanami_voice_stop_speaking(void);
+IZANAMI_API int32_t izanami_avatar_set_mode(avatar_display_mode_t mode);
+IZANAMI_API int32_t izanami_avatar_key_checkerboard_rgba(uint8_t* rgba_pixels, int32_t width, int32_t height, int32_t stride);
+IZANAMI_API int32_t izanami_avatar_set_anchors(avatar_display_mode_t mode, const avatar_anchor_pod_t* anchors);
+IZANAMI_API int32_t izanami_avatar_get_anchors(avatar_display_mode_t mode, avatar_anchor_pod_t* out_anchors);
 
 // Zero-Knowledge libsodium Vault (v0.4)
-int32_t izanami_vault_unlock_with_master(const uint8_t* master_key_32b);
-void izanami_vault_lock(void);
-int32_t izanami_vault_store(const char* key_name, const uint8_t* secret_bytes, size_t secret_len);
-int32_t izanami_vault_list_keys(char* out_json_keys, size_t buf_len);
-int32_t izanami_vault_delete(const char* key_name);
+IZANAMI_API int32_t izanami_vault_unlock_with_master(const uint8_t* master_key_32b);
+IZANAMI_API void izanami_vault_lock(void);
+IZANAMI_API int32_t izanami_vault_store(const char* key_name, const uint8_t* secret_bytes, size_t secret_len);
+IZANAMI_API int32_t izanami_vault_list_keys(char* out_json_keys, size_t buf_len);
+IZANAMI_API int32_t izanami_vault_delete(const char* key_name);
 
 // Online Model Router & Combined Token Counter (v0.4)
-int32_t izanami_remote_register_profile(const remote_model_profile_pod_t* profile);
-int32_t izanami_remote_activate_profile(const char* profile_id);
-int32_t izanami_remote_get_token_stats(online_token_stats_pod_t* out_stats);
-int32_t izanami_remote_reset_session_tokens(void);
-int32_t izanami_remote_set_budget_threshold(uint64_t max_tokens);
+IZANAMI_API int32_t izanami_remote_register_profile(const remote_model_profile_pod_t* profile);
+IZANAMI_API int32_t izanami_remote_activate_profile(const char* profile_id);
+IZANAMI_API int32_t izanami_remote_get_token_stats(online_token_stats_pod_t* out_stats);
+IZANAMI_API int32_t izanami_remote_reset_session_tokens(void);
+IZANAMI_API int32_t izanami_remote_set_budget_threshold(uint64_t max_tokens);
 
 // Deterministic STEM, Physics & Astrophysics Engine (v0.4)
-int32_t izanami_stem_solve(stem_domain_t domain, const char* expression_or_json, char* out_verified_result, size_t buf_len, bool* out_is_verified);
+IZANAMI_API int32_t izanami_stem_solve(stem_domain_t domain, const char* expression_or_json, char* out_verified_result, size_t buf_len, bool* out_is_verified);
 
 // Game Lab Zero-Copy Frame Push & Macro Replay (v0.4)
-int32_t izanami_gamelab_push_rgba_frame(const uint8_t* rgba_ptr, int32_t width, int32_t height, int32_t stride, bool force_vlm);
-int32_t izanami_gamelab_record_macro_step(float norm_x, float norm_y, int32_t delay_ms);
-int32_t izanami_gamelab_replay_macro(const char* macro_name, float jitter_radius_px);
+IZANAMI_API int32_t izanami_gamelab_push_rgba_frame(const uint8_t* rgba_ptr, int32_t width, int32_t height, int32_t stride, bool force_vlm);
+IZANAMI_API int32_t izanami_gamelab_record_macro_step(float norm_x, float norm_y, int32_t delay_ms);
+IZANAMI_API int32_t izanami_gamelab_replay_macro(const char* macro_name, float jitter_radius_px);
 
 // Self-Navigation & Dynamic Launcher Tile Callbacks (v0.5)
-int32_t izanami_register_ui_control_callbacks(on_navigate_internal_fn on_navigate, on_tiles_updated_fn on_tiles_updated);
+IZANAMI_API int32_t izanami_register_ui_control_callbacks(on_navigate_internal_fn on_navigate, on_tiles_updated_fn on_tiles_updated);
 
 // Deterministic Verifier Daemon (v0.5)
-int32_t izanami_verifier_exec(verifier_opcode_t op, target_cpu_arch_t arch, const char* input_payload, char* out_json_result, size_t buf_len);
+IZANAMI_API int32_t izanami_verifier_exec(verifier_opcode_t op, target_cpu_arch_t arch, const char* input_payload, char* out_json_result, size_t buf_len);
 
 // REA & Craft Anything Sandbox Pipelines (v0.5)
-int32_t izanami_rea_inspect_target(const char* target_path, const char* mode, char* out_evidence_json, size_t buf_len);
-int32_t izanami_craft_start_rebuild(const char* target_uri_or_path, const char* spec_prompt, bool deep_mode, char* out_job_id, size_t id_len);
+IZANAMI_API int32_t izanami_rea_inspect_target(const char* target_path, const char* mode, char* out_evidence_json, size_t buf_len);
+IZANAMI_API int32_t izanami_craft_start_rebuild(const char* target_uri_or_path, const char* spec_prompt, bool deep_mode, char* out_job_id, size_t id_len);
 
 // Dynamic Cordis Plugin Forge & Fiber Inspector (v0.5)
-int32_t izanami_plugins_list_fibers(char* out_json_buf, size_t buf_len);
-int32_t izanami_plugins_list_tiles(char* out_json_tiles, size_t buf_len);
-int32_t izanami_plugins_compile_and_load(const char* plugin_name, const char* cpp_source_code, char* out_compiler_log, size_t log_len);
-int32_t izanami_plugins_unload(const char* plugin_name);
+IZANAMI_API int32_t izanami_plugins_list_fibers(char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_plugins_list_tiles(char* out_json_tiles, size_t buf_len);
+IZANAMI_API int32_t izanami_plugins_compile_and_load(const char* plugin_name, const char* cpp_source_code, char* out_compiler_log, size_t log_len);
+IZANAMI_API int32_t izanami_plugins_unload(const char* plugin_name);
 
 // VSCodroid & GitHub CI Bridge (v0.5)
-int32_t izanami_vscode_open_file(const char* rel_path, int32_t line_number);
-int32_t izanami_github_trigger_and_poll_ci(const char* repo_slug, const char* workflow_file, char* out_status_json, size_t buf_len);
+IZANAMI_API int32_t izanami_vscode_open_file(const char* rel_path, int32_t line_number);
+IZANAMI_API int32_t izanami_github_trigger_and_poll_ci(const char* repo_slug, const char* workflow_file, char* out_status_json, size_t buf_len);
 
 // v0.6 POD Extensions
 typedef struct {
@@ -331,22 +339,22 @@ typedef struct {
 } slot_budget_pod_t;
 
 // Headless Godot CLI & Blender CLI Dispatch (runs inside proot /shared/workspace)
-int32_t izanami_godot_cli_exec(const char* project_dir, const char* cli_args, char* out_log_buf, size_t buf_len);
-int32_t izanami_blender_cli_exec(const char* blend_or_py_path, const char* cli_args, char* out_log_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_godot_cli_exec(const char* project_dir, const char* cli_args, char* out_log_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_blender_cli_exec(const char* blend_or_py_path, const char* cli_args, char* out_log_buf, size_t buf_len);
 
 // Offline Stable Diffusion GGUF Image Generation (Exclusive Sequential Slot)
-int32_t izanami_image_generate_offline(const image_gen_request_pod_t* req);
+IZANAMI_API int32_t izanami_image_generate_offline(const image_gen_request_pod_t* req);
 
 // Multi-Stroke Vector Drawing (Freedive Canvas Sketching)
-int32_t izanami_vector_dispatch_strokes(const vector_stroke_pod_t* strokes, size_t stroke_count);
+IZANAMI_API int32_t izanami_vector_dispatch_strokes(const vector_stroke_pod_t* strokes, size_t stroke_count);
 
 // SlotComposer Budget Tuner & Speculative Draft Pairing
-int32_t izanami_context_set_slot_budgets(const slot_budget_pod_t* budgets);
-int32_t izanami_brain_set_draft_model(const char* draft_gguf_path, int32_t n_draft_tokens);
+IZANAMI_API int32_t izanami_context_set_slot_budgets(const slot_budget_pod_t* budgets);
+IZANAMI_API int32_t izanami_brain_set_draft_model(const char* draft_gguf_path, int32_t n_draft_tokens);
 
 // Online Token Ledger Per-Provider Breakdown & Audit Export
-int32_t izanami_remote_get_provider_breakdown(char* out_json_buf, size_t buf_len);
-int32_t izanami_remote_export_ledger(const char* export_path, bool as_csv);
+IZANAMI_API int32_t izanami_remote_get_provider_breakdown(char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_remote_export_ledger(const char* export_path, bool as_csv);
 
 // v0.7 Built-In Agentic Browser Bridge
 typedef enum {
@@ -369,36 +377,36 @@ typedef struct {
 
 typedef void (*on_browser_command_fn)(const browser_command_pod_t* cmd);
 
-int32_t izanami_register_browser_callback(on_browser_command_fn on_browser_cmd);
-int32_t izanami_browser_dispatch(const browser_command_pod_t* cmd);
-int32_t izanami_browser_push_dom_snapshot(const char* url,
+IZANAMI_API int32_t izanami_register_browser_callback(on_browser_command_fn on_browser_cmd);
+IZANAMI_API int32_t izanami_browser_dispatch(const browser_command_pod_t* cmd);
+IZANAMI_API int32_t izanami_browser_push_dom_snapshot(const char* url,
                                           const char* title,
                                           const char* clean_markdown,
                                           const char* interactive_elements_json,
                                           bool auto_ingest_rag);
-bool izanami_browser_should_block_url(const char* url, bool is_bot_worker);
-int32_t izanami_register_shared_arena_buffer(void* direct_ptr, size_t capacity);
+IZANAMI_API bool izanami_browser_should_block_url(const char* url, bool is_bot_worker);
+IZANAMI_API int32_t izanami_register_shared_arena_buffer(void* direct_ptr, size_t capacity);
 
 // v0.7 HKUDS/CLI-Anything & cli-anything-hub Integration
-int32_t izanami_clianything_hub_search(const char* keyword, char* out_json_buf, size_t buf_len);
-int32_t izanami_clianything_hub_install(const char* cli_name, char* out_log_buf, size_t buf_len);
-int32_t izanami_clianything_generate_harness(const char* target_repo_or_api,
+IZANAMI_API int32_t izanami_clianything_hub_search(const char* keyword, char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_clianything_hub_install(const char* cli_name, char* out_log_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_clianything_generate_harness(const char* target_repo_or_api,
                                              const char* output_name,
                                              char* out_log_buf,
                                              size_t buf_len);
-int32_t izanami_clianything_run_json(const char* cli_binary,
+IZANAMI_API int32_t izanami_clianything_run_json(const char* cli_binary,
                                      const char* args_json,
                                      char* out_result_json,
                                      size_t buf_len);
 
 // v0.7 Autonomous Research & Self-Improvement Scaler
-int32_t izanami_research_start_mission(const char* topic_or_goal,
+IZANAMI_API int32_t izanami_research_start_mission(const char* topic_or_goal,
                                        int32_t max_pages,
                                        bool synthesize_skill_or_cli,
                                        char* out_mission_id,
                                        size_t id_len);
-int32_t izanami_research_get_status(const char* mission_id, char* out_status_json, size_t buf_len);
-void izanami_research_stop_mission(const char* mission_id);
+IZANAMI_API int32_t izanami_research_get_status(const char* mission_id, char* out_status_json, size_t buf_len);
+IZANAMI_API void izanami_research_stop_mission(const char* mission_id);
 
 // v0.7 Zero-Copy Asset Library (apocrypha-cpp sparse mmap + NEON SimHash + MiniLM embeddings)
 typedef enum {
@@ -412,43 +420,43 @@ typedef enum {
     ASSET_CAT_SFX_AUDIO = 7
 } asset_category_t;
 
-int32_t izanami_assets_scan_and_index(const char* root_folder, uint32_t* out_total_indexed);
-int32_t izanami_assets_query(asset_category_t category,
+IZANAMI_API int32_t izanami_assets_scan_and_index(const char* root_folder, uint32_t* out_total_indexed);
+IZANAMI_API int32_t izanami_assets_query(asset_category_t category,
                              const char* search_query,
                              uint32_t top_k,
                              char* out_json_buf,
                              size_t buf_len);
-int32_t izanami_assets_register_generated(asset_category_t category,
+IZANAMI_API int32_t izanami_assets_register_generated(asset_category_t category,
                                           const char* file_path,
                                           const char* tags_csv,
                                           const char* description);
-int32_t izanami_assets_send_to_target(uint32_t asset_id, const char* target_tool);
+IZANAMI_API int32_t izanami_assets_send_to_target(uint32_t asset_id, const char* target_tool);
 
 // v0.7 Deterministic Multi-Language Code Audit Gate
-int32_t izanami_audit_run(const char* target_path,
+IZANAMI_API int32_t izanami_audit_run(const char* target_path,
                           const char* language_hint,
                           char* out_unified_json,
                           size_t buf_len,
                           uint32_t* out_critical_count);
 
 // v0.8 C++ Libs Manager (Git/CMake arm64-v8a & sandbox builder using Ninja -j8 + lld + ccache)
-int32_t izanami_cpplib_list_catalog(const char* search_query, char* out_json_buf, size_t buf_len);
-int32_t izanami_cpplib_install_from_git(const char* lib_id,
+IZANAMI_API int32_t izanami_cpplib_list_catalog(const char* search_query, char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_cpplib_install_from_git(const char* lib_id,
                                         const char* git_url,
                                         const char* git_tag,
                                         const char* cmake_flags,
                                         bool target_android_arm64,
                                         char* out_build_log,
                                         size_t log_len);
-int32_t izanami_cpplib_list_installed(char* out_json_buf, size_t buf_len);
-int32_t izanami_cpplib_remove(const char* lib_id);
+IZANAMI_API int32_t izanami_cpplib_list_installed(char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_cpplib_remove(const char* lib_id);
 
 // v0.8 Zero-Allocation Lock-Free SPSC Gesture Ring Buffer (DirectByteBuffer)
-int32_t izanami_ring_bind_shared_buffer(void* direct_ptr, size_t capacity_bytes);
+IZANAMI_API int32_t izanami_ring_bind_shared_buffer(void* direct_ptr, size_t capacity_bytes);
 
 // v0.8 Persistent Kernel KV-Cache Snapshot (Instant Cold-Start Warmup)
-int32_t izanami_brain_save_kernel_kv_snapshot(const char* snapshot_path);
-int32_t izanami_brain_load_kernel_kv_snapshot(const char* snapshot_path);
+IZANAMI_API int32_t izanami_brain_save_kernel_kv_snapshot(const char* snapshot_path);
+IZANAMI_API int32_t izanami_brain_load_kernel_kv_snapshot(const char* snapshot_path);
 
 // v0.9 POD Extensions — 144Hz ROI HUD Watcher & Procedural DSP SFX
 typedef struct {
@@ -470,30 +478,30 @@ typedef enum {
 } sfx_preset_t;
 
 // v0.9 Zero-Copy Archive Tool (Zip / Unzip / APK / Jar inspection & compression)
-int32_t izanami_archive_list(const char* archive_path, char* out_json_buf, size_t buf_len);
-int32_t izanami_archive_extract(const char* archive_path, const char* dest_dir, bool zero_copy_mmap);
-int32_t izanami_archive_compress(const char* source_dir_or_file, const char* out_zip_path, int32_t compression_level);
+IZANAMI_API int32_t izanami_archive_list(const char* archive_path, char* out_json_buf, size_t buf_len);
+IZANAMI_API int32_t izanami_archive_extract(const char* archive_path, const char* dest_dir, bool zero_copy_mmap);
+IZANAMI_API int32_t izanami_archive_compress(const char* source_dir_or_file, const char* out_zip_path, int32_t compression_level);
 
 // v0.9 100% Offline On-Device APK Compiler & Signer (Zero Internet Required)
-int32_t izanami_apk_compile_offline(const char* project_dir, const char* project_type,
+IZANAMI_API int32_t izanami_apk_compile_offline(const char* project_dir, const char* project_type,
                                     const char* out_apk_path, char* out_build_log, size_t log_len);
 
 // v0.9 Expanded Software & Binary Architecture Suite (Compiler/Build Verification Context)
-int32_t izanami_bin_diff_and_symbols(const char* bin_a_path, const char* bin_b_path,
+IZANAMI_API int32_t izanami_bin_diff_and_symbols(const char* bin_a_path, const char* bin_b_path,
                                      char* out_diff_json, size_t buf_len);
-int32_t izanami_bin_trace_execution(const char* target_bin_path, const char* args_str,
+IZANAMI_API int32_t izanami_bin_trace_execution(const char* target_bin_path, const char* args_str,
                                     char* out_trace_json, size_t buf_len);
-int32_t izanami_pcap_to_cpp_struct(const char* pcap_path, char* out_cpp_header, size_t buf_len);
+IZANAMI_API int32_t izanami_pcap_to_cpp_struct(const char* pcap_path, char* out_cpp_header, size_t buf_len);
 
 // v0.9 144Hz ROI HUD Watcher, SoC Thermal Telemetry & ROG AirTrigger Hooks
-int32_t izanami_gamelab_set_roi_boxes(const hud_roi_box_pod_t* boxes, size_t count);
-int32_t izanami_hw_get_thermal_and_fps(float* out_soc_temp_c, float* out_current_fps);
-int32_t izanami_hw_on_airtrigger_event(int32_t trigger_side, bool is_pressed);
+IZANAMI_API int32_t izanami_gamelab_set_roi_boxes(const hud_roi_box_pod_t* boxes, size_t count);
+IZANAMI_API int32_t izanami_hw_get_thermal_and_fps(float* out_soc_temp_c, float* out_current_fps);
+IZANAMI_API int32_t izanami_hw_on_airtrigger_event(int32_t trigger_side, bool is_pressed);
 
 // v0.9 Procedural C++ DSP SFX & NEON PBR Texture Synthesizer
-int32_t izanami_dsp_generate_sfx_wav(sfx_preset_t preset, float pitch_hz, float duration_sec,
+IZANAMI_API int32_t izanami_dsp_generate_sfx_wav(sfx_preset_t preset, float pitch_hz, float duration_sec,
                                      uint32_t seed, const char* out_wav_path);
-int32_t izanami_pbr_generate_maps(const char* albedo_png_path, const char* out_normal_png,
+IZANAMI_API int32_t izanami_pbr_generate_maps(const char* albedo_png_path, const char* out_normal_png,
                                   const char* out_roughness_png, float bump_strength);
 
 // v1.0 Polygon Cross-Language Transpiler, Advanced Theoretical Maths & NEON SIMD Assembly
@@ -528,18 +536,18 @@ typedef enum {
 } advanced_math_mode_t;
 
 // Polygon Cross-Language Transpiler & Project Converter
-int32_t izanami_polygon_analyze_project(const char* source_path, char* out_dep_graph_json, size_t buf_len);
-int32_t izanami_polygon_convert(const polygon_job_pod_t* job, char* out_report_json, size_t buf_len);
+IZANAMI_API int32_t izanami_polygon_analyze_project(const char* source_path, char* out_dep_graph_json, size_t buf_len);
+IZANAMI_API int32_t izanami_polygon_convert(const polygon_job_pod_t* job, char* out_report_json, size_t buf_len);
 
 // Upgraded Theoretical Maths, Tensor Calculus & Arbitrary-Precision Engine
-int32_t izanami_stem_solve_advanced(advanced_math_mode_t mode, int32_t precision_bits,
+IZANAMI_API int32_t izanami_stem_solve_advanced(advanced_math_mode_t mode, int32_t precision_bits,
                                     const char* expr_or_tensor_json,
                                     char* out_proof_markdown, size_t buf_len, bool* out_verified);
 
 // Upgraded Assembly Engine (ARM64 NEON SIMD Vector Lanes + Assembly-to-C++20 Lifter)
-int32_t izanami_asm_emulate_with_neon(target_cpu_arch_t arch, const char* asm_or_hex,
+IZANAMI_API int32_t izanami_asm_emulate_with_neon(target_cpu_arch_t arch, const char* asm_or_hex,
                                       char* out_gp_and_neon_json, size_t buf_len);
-int32_t izanami_asm_lift_to_cpp20(target_cpu_arch_t arch, const char* asm_or_hex,
+IZANAMI_API int32_t izanami_asm_lift_to_cpp20(target_cpu_arch_t arch, const char* asm_or_hex,
                                   char* out_cpp20_code, size_t buf_len);
 
 #ifdef __cplusplus

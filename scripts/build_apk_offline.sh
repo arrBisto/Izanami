@@ -118,18 +118,17 @@ mkdir -p "${CLASSES_DIR}" "${DEX_DIR}" "${LIB_OUT}"
 
 # 1. Compile native C++20 shared library with clang++ (-fno-exceptions -fno-rtti)
 if [ -d "${CPP_DIR}" ]; then
-    CPP_FILES="$(find "${CPP_DIR}" -maxdepth 3 -name '*.cpp')"
-    if [ -n "${CPP_FILES}" ]; then
+    mapfile -t CPP_FILES < <(find "${CPP_DIR}" -maxdepth 3 -name '*.cpp' | sort)
+    if [ "${#CPP_FILES[@]}" -gt 0 ]; then
         CXX_BIN="$(command -v aarch64-linux-android26-clang++ || command -v clang++ || true)"
         if [ -z "${CXX_BIN}" ]; then
             echo "[apk-offline] ERROR: clang++ not installed inside sandbox." >&2
             exit 3
         fi
         echo "[apk-offline] Step 1/5: Compiling C++20 arm64-v8a native library..."
-        # shellcheck disable=SC2086
         "${CXX_BIN}" -std=c++20 -fno-exceptions -fno-rtti -Wall -Wextra \
             -march=armv8.2-a+dotprod+fp16 -O3 -shared -fPIC -fuse-ld=lld \
-            ${CPP_FILES} -llog -landroid -o "${LIB_OUT}/libapp_native.so"
+            "${CPP_FILES[@]}" -llog -landroid -o "${LIB_OUT}/libapp_native.so"
     fi
 fi
 
@@ -152,13 +151,12 @@ fi
 
 # 3. Compile Java/Kotlin bytecode & convert to classes.dex via d8
 if [ -d "${JAVA_DIR}" ] && command -v javac >/dev/null 2>&1; then
-    JAVA_FILES="$(find "${JAVA_DIR}" -maxdepth 6 -name '*.java')"
-    if [ -n "${JAVA_FILES}" ]; then
+    mapfile -t JAVA_FILES < <(find "${JAVA_DIR}" -maxdepth 6 -name '*.java' | sort)
+    if [ "${#JAVA_FILES[@]}" -gt 0 ]; then
         echo "[apk-offline] Step 3/5: Compiling Java sources & running d8..."
-        # shellcheck disable=SC2086
-        javac -cp "${ANDROID_JAR}" -d "${CLASSES_DIR}" ${JAVA_FILES}
+        javac -cp "${ANDROID_JAR}" -d "${CLASSES_DIR}" "${JAVA_FILES[@]}"
         if command -v d8 >/dev/null 2>&1; then
-            d8 --lib "${ANDROID_JAR}" --output "${DEX_DIR}" "$(find "${CLASSES_DIR}" -name '*.class')"
+            find "${CLASSES_DIR}" -name '*.class' -exec d8 --lib "${ANDROID_JAR}" --output "${DEX_DIR}" {} +
         fi
     fi
 fi
