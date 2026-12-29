@@ -48,6 +48,28 @@ set(APOCRYPHA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(APOCRYPHA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(apocrypha_cpp)
 
+if(ANDROID)
+    # Android NDK ships C-only vulkan/vulkan.h (no vulkan/vulkan.hpp). Fetch modern Khronos
+    # Vulkan-Headers so ggml-vulkan gets matching vulkan.hpp + vulkan.h + vulkan_core.h.
+    find_library(IZANAMI_ANDROID_VULKAN_LIB vulkan)
+    if(IZANAMI_ANDROID_VULKAN_LIB)
+        set(Vulkan_LIBRARY "${IZANAMI_ANDROID_VULKAN_LIB}" CACHE FILEPATH "" FORCE)
+        set(Vulkan_LIBRARIES "${IZANAMI_ANDROID_VULKAN_LIB}" CACHE STRING "" FORCE)
+    endif()
+    FetchContent_Declare(vulkan_headers
+        GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+        GIT_TAG v1.4.370
+        GIT_SHALLOW TRUE
+        EXCLUDE_FROM_ALL
+    )
+    set(VULKAN_HEADERS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(VULKAN_HEADERS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(VULKAN_HEADERS_ENABLE_MODULE OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(vulkan_headers)
+    set(Vulkan_INCLUDE_DIR "${vulkan_headers_SOURCE_DIR}/include" CACHE PATH "" FORCE)
+    set(Vulkan_INCLUDE_DIRS "${vulkan_headers_SOURCE_DIR}/include" CACHE PATH "" FORCE)
+endif()
+
 FetchContent_Declare(llama_cpp
     GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
     GIT_TAG master
@@ -67,6 +89,10 @@ set(GGML_VULKAN_RUN_TESTS OFF CACHE BOOL "" FORCE)
 set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(llama_cpp)
+
+if(ANDROID AND TARGET ggml-vulkan AND DEFINED vulkan_headers_SOURCE_DIR)
+    target_include_directories(ggml-vulkan SYSTEM BEFORE PRIVATE "${vulkan_headers_SOURCE_DIR}/include")
+endif()
 
 if(IZANAMI_WITH_STABLE_DIFFUSION)
     # Reuse llama.cpp's ggml target inside stable-diffusion.cpp to prevent duplicate target collisions

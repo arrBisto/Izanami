@@ -100,4 +100,15 @@ class IzanamiContractAuditTest {
             Regex("""if\s*\(\s*sodium_init\(\)\s*<\s*0\s*\)""").containsMatchIn(vaultSrc)
         )
     }
+
+    @Test
+    fun cmakeSuppliesVulkanHppHeadersForAndroidGgmlVulkan() {
+        val root = findRepoRoot() ?: return
+        val cmake = File(root, "CMakeLists.txt").readText()
+        val vkIdx = cmake.indexOf("KhronosGroup/Vulkan-Headers.git")
+        val llamaAvailIdx = cmake.indexOf("FetchContent_MakeAvailable(llama_cpp)")
+        assertTrue("Vulkan-Headers must be fetched before FetchContent_MakeAvailable(llama_cpp)", vkIdx in 0 until llamaAvailIdx)
+        assertTrue("Vulkan_INCLUDE_DIR must be overridden with vulkan_headers_SOURCE_DIR", cmake.contains("Vulkan_INCLUDE_DIR \"\${vulkan_headers_SOURCE_DIR}/include\""))
+        assertTrue("ggml-vulkan must include Vulkan-Headers SYSTEM BEFORE PRIVATE", cmake.contains("target_include_directories(ggml-vulkan SYSTEM BEFORE PRIVATE \"\${vulkan_headers_SOURCE_DIR}/include\")"))
+    }
 }
