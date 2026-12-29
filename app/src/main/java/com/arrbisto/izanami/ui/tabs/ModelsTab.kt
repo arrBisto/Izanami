@@ -86,8 +86,10 @@ fun ModelsTab(
     val activeLocal by NativeIzanamiBridge.activeLocalModelState.collectAsStateWithLifecycle()
     val activeLocalMmproj by NativeIzanamiBridge.activeLocalMmprojState.collectAsStateWithLifecycle()
     val defaultHomePath by NativeIzanamiBridge.defaultHomeModelPath.collectAsStateWithLifecycle()
+    val defaultHomeMmproj by NativeIzanamiBridge.defaultHomeMmprojPath.collectAsStateWithLifecycle()
     val specializedStatus by NativeIzanamiBridge.specializedTaskStatus.collectAsStateWithLifecycle()
     val persistedFolder by NativeIzanamiBridge.modelsFolderState.collectAsStateWithLifecycle()
+    var taskSwapNote by remember { mutableStateOf("") }
 
     var auditExpanded by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
@@ -706,7 +708,7 @@ fun ModelsTab(
                         }
                         if (defaultHomePath.isNotBlank() && !isHomeConnected) {
                             Text(
-                                text = "Home base saved: ${defaultHomePath.substringAfterLast('/')} (auto-restores on task/settled)",
+                                text = "Home base saved: ${defaultHomePath.substringAfterLast('/')}${if (defaultHomeMmproj.isNotBlank()) " + ${defaultHomeMmproj.substringAfterLast('/')}" else ""} (auto-restores on task/settled)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = IzanamiPalette.Gold
                             )
@@ -718,6 +720,66 @@ fun ModelsTab(
                                 color = IzanamiPalette.Cyan
                             )
                         }
+                        if (taskSwapNote.isNotBlank()) {
+                            Text(
+                                text = taskSwapNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IzanamiPalette.Emerald
+                            )
+                        }
+                    }
+                }
+
+                // Specialized Task Swap, Home Restore & Mmap Pre-Warm controls
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf("code" to "Code Swap", "reason" to "Reason Swap", "image" to "Image Swap").forEach { (kind, label) ->
+                        OutlinedButton(
+                            onClick = {
+                                val swapped = NativeIzanamiBridge.swapToSpecializedModelForTask(kind)
+                                taskSwapNote = if (swapped != null) {
+                                    "Swapped to ${swapped.name} ($kind)"
+                                } else {
+                                    "No local $kind model found in folder"
+                                }
+                            },
+                            border = BorderStroke(1.dp, IzanamiPalette.Cyan.copy(alpha = 0.55f)),
+                            modifier = Modifier.height(48.dp).testTag("models_swap_${kind}_button")
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = IzanamiPalette.Cyan)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val target = NativeIzanamiBridge.getActiveLocalModel()
+                                .ifBlank { NativeIzanamiBridge.getDefaultHomeModel() }
+                            if (target.isNotBlank()) {
+                                NativeIzanamiBridge.prewarmModelRegion(target)
+                                taskSwapNote = "Pre-warming header pages for ${target.substringAfterLast('/')}"
+                            } else {
+                                taskSwapNote = "Select or scan a local model first"
+                            }
+                        },
+                        border = BorderStroke(1.dp, IzanamiPalette.Gold.copy(alpha = 0.6f)),
+                        modifier = Modifier.height(48.dp).testTag("models_prewarm_button")
+                    ) {
+                        Text("Pre-Warm", style = MaterialTheme.typography.labelSmall, color = IzanamiPalette.Gold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val restored = NativeIzanamiBridge.onTaskSettled()
+                            taskSwapNote = if (restored) {
+                                "Restored home model: ${NativeIzanamiBridge.getDefaultHomeModel().substringAfterLast('/')}"
+                            } else {
+                                "Already on home model (or no home model set)"
+                            }
+                        },
+                        border = BorderStroke(1.dp, IzanamiPalette.Emerald.copy(alpha = 0.6f)),
+                        modifier = Modifier.height(48.dp).testTag("models_restore_home_button")
+                    ) {
+                        Text("Restore Home", style = MaterialTheme.typography.labelSmall, color = IzanamiPalette.Emerald)
                     }
                 }
 

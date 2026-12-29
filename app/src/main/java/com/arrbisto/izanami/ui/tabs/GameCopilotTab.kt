@@ -47,13 +47,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arrbisto.izanami.jni.NativeIzanamiBridge
 import com.arrbisto.izanami.service.IzanamiScreenCaptureService
+import com.arrbisto.izanami.service.VirtualDisplayRunnerService
 import com.arrbisto.izanami.ui.theme.GlassPanel
 import com.arrbisto.izanami.ui.theme.IzanamiPalette
 import com.arrbisto.izanami.ui.theme.JetBrainsMonoFamily
 import com.arrbisto.izanami.ui.theme.PersistentHomeBackBar
+import androidx.compose.material3.OutlinedTextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -72,10 +75,14 @@ fun GameCopilotTab(
     val leftAction by NativeIzanamiBridge.leftTriggerAction.collectAsStateWithLifecycle()
     val rightAction by NativeIzanamiBridge.rightTriggerAction.collectAsStateWithLifecycle()
     val lastTriggerEvent by NativeIzanamiBridge.lastAirTriggerEvent.collectAsStateWithLifecycle()
+    val vDisplayStatus by VirtualDisplayRunnerService.status.collectAsStateWithLifecycle()
 
     var captureActive by remember { mutableStateOf(IzanamiScreenCaptureService.isRunning) }
     var macroRev by remember { mutableIntStateOf(0) }
     val steps = remember(macroRev) { NativeIzanamiBridge.gamelabGetMacroSteps() }
+    var ringPending by remember { mutableIntStateOf(NativeIzanamiBridge.ringPendingCount()) }
+    var dispatchStatus by remember { mutableStateOf("") }
+    var targetPkg by remember { mutableStateOf("com.android.settings") }
     var t by remember { mutableFloatStateOf(0f) }
     var socTempC by remember { mutableFloatStateOf(0f) }
     var uiFps by remember { mutableFloatStateOf(60f) }
@@ -315,6 +322,153 @@ fun GameCopilotTab(
                     modifier = Modifier.weight(1f).height(48.dp).testTag("gamelab_diff_test_button")
                 ) {
                     Text("Test Frame Diff")
+                }
+            }
+
+            // SPSC Gesture Ring & Multi-Stroke Vector Dispatcher
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        val metrics = context.resources.displayMetrics
+                        var pushed = 0
+                        steps.forEach { (nx, ny, delayMs) ->
+                            val ok = NativeIzanamiBridge.ringPushGesture(
+                                actionType = 0,
+                                x1 = (nx * metrics.widthPixels).coerceAtLeast(0f),
+                                y1 = (ny * metrics.heightPixels).coerceAtLeast(0f),
+                                durationMs = delayMs.coerceAtLeast(16)
+                            )
+                            if (ok) pushed++
+                        }
+                        ringPending = NativeIzanamiBridge.ringPendingCount()
+                        dispatchStatus = if (steps.isEmpty()) {
+                            "Record waypoints on the pad first."
+                        } else {
+                            "Queued $pushed/${steps.size} taps in SPSC ring (pending=$ringPending)."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = IzanamiPalette.Cyan, contentColor = Color.Black),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("gamelab_ring_play_button")
+                ) {
+                    Text("Queue Ring Macro")
+                }
+                OutlinedButton(
+                    onClick = {
+                        val metrics = context.resources.displayMetrics
+                        val sent = if (steps.size >= 2) {
+                            NativeIzanamiBridge.vectorDispatchStrokes(
+                                strokes = listOf(steps.map { it.first to it.second }),
+                                widthPx = metrics.widthPixels.toFloat(),
+                                heightPx = metrics.heightPixels.toFloat(),
+                                durationMs = 280L
+                            )
+                        } else 0
+                        ringPending = NativeIzanamiBridge.ringPendingCount()
+                        dispatchStatus = when {
+                            steps.size < 2 -> "Tap at least 2 waypoints to build a smooth vector stroke."
+                            sent > 0 -> "Dispatched $sent smoothed stroke(s) via Accessibility."
+                            else -> "Enable Izanami Accessibility Service to dispatch strokes."
+                        }
+                    },
+                    border = BorderStroke(1.dp, IzanamiPalette.Cyan.copy(alpha = 0.65f)),
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("gamelab_vector_dispatch_button")
+                ) {
+                    Text("Smooth Stroke", color = IzanamiPalette.Cyan)
+                }
+            }
+            if (dispatchStatus.isNotBlank() || ringPending > 0) {
+                Text(
+                    text = "${dispatchStatus.ifBlank { "SPSC Ring ready" }} • Pending: $ringPending",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 10.sp,
+                    color = IzanamiPalette.Cyan,
+                    modifier = Modifier.testTag("gamelab_ring_status")
+                )
+            }
+
+            // Virtual Display Background Runner (1080x2400)
+            GlassPanel(tint = IzanamiPalette.Indigo, modifier = Modifier.fillMaxWidth().testTag("gamelab_vdisplay_card")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "VIRTUAL DISPLAY RUNNER (1080×2400)",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = IzanamiPalette.Indigo
+                        )
+                        Text(
+                            text = if (vDisplayStatus.active) "ACTIVE #${vDisplayStatus.displayId}" else "STANDBY",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp,
+                            color = if (vDisplayStatus.active) IzanamiPalette.Emerald else IzanamiPalette.TextSecondary
+                        )
+                    }
+                    Text(
+                        text = vDisplayStatus.detail + if (vDisplayStatus.lastPackage.isNotBlank()) " • last=${vDisplayStatus.lastPackage}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IzanamiPalette.TextSecondary,
+                        modifier = Modifier.testTag("vdisplay_status_text")
+                    )
+                    OutlinedTextField(
+                        value = targetPkg,
+                        onValueChange = { targetPkg = it },
+                        label = { Text("Target Package Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("vdisplay_package_input")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                val intent = Intent(context, VirtualDisplayRunnerService::class.java).apply {
+                                    action = if (vDisplayStatus.active) VirtualDisplayRunnerService.ACTION_STOP else VirtualDisplayRunnerService.ACTION_START
+                                }
+                                if (vDisplayStatus.active) {
+                                    context.startService(intent)
+                                } else {
+                                    ContextCompat.startForegroundService(context, intent)
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (vDisplayStatus.active) IzanamiPalette.Crimson else IzanamiPalette.Indigo,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("vdisplay_toggle_button")
+                        ) {
+                            Text(if (vDisplayStatus.active) "Stop Display" else "Start Display")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(context, VirtualDisplayRunnerService::class.java).apply {
+                                    action = VirtualDisplayRunnerService.ACTION_LAUNCH_APP
+                                    putExtra(VirtualDisplayRunnerService.EXTRA_PACKAGE, targetPkg.trim())
+                                }
+                                ContextCompat.startForegroundService(context, intent)
+                            },
+                            border = BorderStroke(1.dp, IzanamiPalette.Emerald.copy(alpha = 0.7f)),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("vdisplay_launch_button")
+                        ) {
+                            Text("Launch Hidden", color = IzanamiPalette.Emerald)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(context, VirtualDisplayRunnerService::class.java).apply {
+                                action = VirtualDisplayRunnerService.ACTION_BRING_TO_MAIN
+                                putExtra(VirtualDisplayRunnerService.EXTRA_PACKAGE, targetPkg.trim())
+                            }
+                            context.startService(intent)
+                        },
+                        border = BorderStroke(1.dp, IzanamiPalette.Indigo.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("vdisplay_bring_main_button")
+                    ) {
+                        Text("Bring App to Main Display", color = IzanamiPalette.Indigo)
+                    }
                 }
             }
 

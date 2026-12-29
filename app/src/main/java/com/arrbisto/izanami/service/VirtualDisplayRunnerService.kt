@@ -10,6 +10,7 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.view.Display
@@ -22,7 +23,8 @@ data class VirtualDisplayStatus(
     val displayId: Int = Display.INVALID_DISPLAY,
     val width: Int = 1080,
     val height: Int = 2400,
-    val lastPackage: String = ""
+    val lastPackage: String = "",
+    val detail: String = "Standby"
 )
 
 class VirtualDisplayRunnerService : Service() {
@@ -62,16 +64,17 @@ class VirtualDisplayRunnerService : Service() {
                 stopSelf()
             }
             ACTION_LAUNCH_APP -> {
+                startForegroundCompat("IzanamiVirtualScreen launching app")
                 ensureDisplay()
-                val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
+                val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty().trim()
                 if (pkg.isNotBlank()) launchOnVirtualDisplay(pkg)
             }
             ACTION_BRING_TO_MAIN -> {
-                val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty().ifBlank { _status.value.lastPackage }
+                val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty().trim().ifBlank { _status.value.lastPackage }
                 if (pkg.isNotBlank()) bringPackageToMainDisplay(pkg)
             }
             else -> {
-                startForeground(NOTIF_ID, buildNotification("IzanamiVirtualScreen standby (1080×2400)"))
+                startForegroundCompat("IzanamiVirtualScreen standby (1080×2400)")
                 ensureDisplay()
             }
         }
@@ -83,41 +86,78 @@ class VirtualDisplayRunnerService : Service() {
         super.onDestroy()
     }
 
+    private fun startForegroundCompat(text: String) {
+        val notification = buildNotification(text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
     private fun ensureDisplay() {
         if (virtualDisplay != null) return
-        val dm = getSystemService(DisplayManager::class.java) ?: return
+        val dm = getSystemService(DisplayManager::class.java)
+        if (dm == null) {
+            _status.value = _status.value.copy(active = false, detail = "DisplayManager unavailable")
+            return
+        }
         val reader = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2)
-        val vd = dm.createVirtualDisplay(
-            "IzanamiVirtualScreen",
-            WIDTH,
-            HEIGHT,
-            DPI,
-            reader.surface,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-        )
+        val vd = runCatching {
+            dm.createVirtualDisplay(
+                "IzanamiVirtualScreen",
+                WIDTH,
+                HEIGHT,
+                DPI,
+                reader.surface,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+            )
+        }.onFailure { err ->
+            reader.close()
+            _status.value = VirtualDisplayStatus(
+                active = false,
+                width = WIDTH,
+                height = HEIGHT,
+                lastPackage = _status.value.lastPackage,
+                detail = "Unavailable: ${err.javaClass.simpleName}"
+            )
+            startForegroundCompat("Virtual display unavailable")
+        }.getOrNull() ?: return
+
         imageReader = reader
         virtualDisplay = vd
-        val id = vd?.display?.displayId ?: Display.INVALID_DISPLAY
+        val id = vd.display?.displayId ?: Display.INVALID_DISPLAY
         _status.value = VirtualDisplayStatus(
-            active = vd != null,
+            active = true,
             displayId = id,
             width = WIDTH,
             height = HEIGHT,
-            lastPackage = _status.value.lastPackage
+            lastPackage = _status.value.lastPackage,
+            detail = "Active (displayId=$id)"
         )
-        startForeground(NOTIF_ID, buildNotification("Virtual display active (id=$id)"))
+        startForegroundCompat("Virtual display active (id=$id)")
     }
 
     private fun launchOnVirtualDisplay(packageName: String) {
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        if (launchIntent == null) {
+            _status.value = _status.value.copy(detail = "No launchable app found: $packageName")
+            return
+        }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         val displayId = virtualDisplay?.display?.displayId ?: return
         val options = ActivityOptions.makeBasic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             options.launchDisplayId = displayId
         }
-        runCatching { startActivity(launchIntent, options.toBundle()) }
-        _status.value = _status.value.copy(lastPackage = packageName)
+        val launched = runCatching { startActivity(launchIntent, options.toBundle()) }
+        _status.value = _status.value.copy(
+            lastPackage = packageName,
+            detail = launched.fold(
+                onSuccess = { "Launched $packageName on id=$displayId" },
+                onFailure = { "Launch failed: ${it.javaClass.simpleName}" }
+            )
+        )
     }
 
     private fun bringPackageToMainDisplay(packageName: String) {

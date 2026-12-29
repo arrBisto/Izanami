@@ -133,6 +133,7 @@ fun AgentBrowserTab(
 
     var activeTabIndex by remember { mutableIntStateOf(1) } // 1 = Interactive User, 0 = Bot Worker
     var urlInput by remember { mutableStateOf("https://developer.android.com") }
+    var botMissionUrl by remember { mutableStateOf("https://developer.android.com") }
     var currentTitle by remember { mutableStateOf("Izanami Web") }
 
     val userWebView = remember {
@@ -551,6 +552,70 @@ fun AgentBrowserTab(
                             fontSize = 11.sp,
                             color = accent
                         )
+                        OutlinedTextField(
+                            value = botMissionUrl,
+                            onValueChange = { botMissionUrl = it },
+                            label = { Text("Bot Mission URL", fontSize = 11.sp) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall.copy(color = IzanamiPalette.TextPrimary),
+                            modifier = Modifier.fillMaxWidth().testTag("browser_bot_url_input")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                onClick = {
+                                    val dest = normalizeBrowserUrl(botMissionUrl)
+                                    val ok = NativeIzanamiBridge.browserDispatch(
+                                        NativeIzanamiBridge.BrowserCommand(BrowserCmdType.NAVIGATE, dest)
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Dispatched crawl: $dest" else "Blocked by browser security guard",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = IzanamiPalette.Emerald.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, IzanamiPalette.Emerald),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("browser_bot_dispatch_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("Crawl", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = IzanamiPalette.Emerald)
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    NativeIzanamiBridge.browserDispatch(
+                                        NativeIzanamiBridge.BrowserCommand(BrowserCmdType.EXTRACT_DOM)
+                                    )
+                                    Toast.makeText(context, "Extracting DOM snapshot...", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = accent.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, accent),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("browser_bot_extract_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("Extract", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accent)
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    NativeIzanamiBridge.browserSetBotIdle()
+                                    Toast.makeText(context, "Bot worker set to IDLE", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = IzanamiPalette.Slate.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, IzanamiPalette.BorderSpec),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("browser_bot_idle_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("Set Idle", fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = IzanamiPalette.TextPrimary)
+                                }
+                            }
+                        }
                         if (lastSnapshot.cleanMarkdown.isNotBlank()) {
                             Text(
                                 text = lastSnapshot.cleanMarkdown.take(420),

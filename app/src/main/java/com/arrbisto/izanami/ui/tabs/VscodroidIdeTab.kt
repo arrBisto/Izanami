@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,15 +41,24 @@ import com.arrbisto.izanami.ui.theme.PersistentHomeBackBar
 fun VscodroidIdeTab(
     onBack: () -> Unit,
     onHome: () -> Unit,
+    initialFile: String? = null,
+    initialLine: Int = 1,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val workspace = remember { NativeIzanamiBridge.getWorkspacePath() }
-    var activeFile by remember { mutableStateOf("plugins/hello_izanami.cpp") }
+    var activeFile by remember { mutableStateOf(initialFile?.takeIf { it.isNotBlank() } ?: "plugins/hello_izanami.cpp") }
     var editorText by remember {
         mutableStateOf(VscodroidServerManager.readFile(workspace, activeFile))
     }
     var status by remember { mutableStateOf("Workspace bound: $workspace") }
+    LaunchedEffect(initialFile, initialLine) {
+        if (!initialFile.isNullOrBlank()) {
+            activeFile = initialFile
+            editorText = VscodroidServerManager.readFile(workspace, initialFile)
+            status = "Opened $initialFile:$initialLine"
+        }
+    }
     val ghLinked = remember(status) { GitHubAuthManager.isTokenLinked() }
     val keys = listOf("TAB", "{", "}", "(", ")", ";", "->", "std::", "//")
 

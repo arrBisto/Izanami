@@ -154,10 +154,11 @@ fun ReCodeAuditScreen(
                 items(rep.diagnostics, key = { "${it.file}_${it.line}_${it.ruleId}" }) { diag ->
                     val sevColor = if (diag.severity == "ERROR") accent else IzanamiPalette.Gold
                     Surface(
+                        onClick = { NativeIzanamiBridge.vscodeOpenFile(diag.file, diag.line) },
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFF0C0F14),
                         border = BorderStroke(1.dp, sevColor.copy(alpha = 0.42f)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("audit_diag_${diag.line}_${diag.ruleId}")
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(
@@ -168,6 +169,7 @@ fun ReCodeAuditScreen(
                                 Text("${diag.file}:${diag.line}", fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, color = IzanamiPalette.TextSecondary)
                             }
                             Text(diag.message, style = MaterialTheme.typography.bodySmall, color = IzanamiPalette.TextPrimary)
+                            Text("Tap to open in VSCodroid IDE", fontFamily = JetBrainsMonoFamily, fontSize = 9.sp, color = IzanamiPalette.Cyan)
                         }
                     }
                 }

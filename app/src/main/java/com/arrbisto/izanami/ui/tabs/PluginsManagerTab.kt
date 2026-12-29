@@ -51,6 +51,7 @@ fun PluginsManagerTab(
     }
     var log by remember { mutableStateOf("") }
     val fibers = remember(rev) { NativeIzanamiBridge.pluginsListFibers() }
+    val tiles = remember(rev) { NativeIzanamiBridge.pluginsListTiles() }
 
     Column(
         modifier = modifier
@@ -114,6 +115,31 @@ fun PluginsManagerTab(
                                 modifier = Modifier.height(48.dp)
                             ) {
                                 Text("Unload")
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text("Registered Dynamic Launcher Tiles (${tiles.size})", style = MaterialTheme.typography.titleMedium)
+            if (tiles.isEmpty()) {
+                Text("No dynamic plugin tiles registered yet. Forge a C++20 plugin above to add one.", style = MaterialTheme.typography.bodySmall)
+            } else {
+                tiles.forEach { tile ->
+                    GlassPanel(tint = IzanamiPalette.Cyan, modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tile.title, style = MaterialTheme.typography.titleSmall)
+                                Text("route: ${tile.route} • icon: ${tile.iconName}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    NativeIzanamiBridge.pluginsUnload(tile.id.removePrefix("plugin_"))
+                                    rev++
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Remove")
                             }
                         }
                     }

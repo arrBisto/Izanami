@@ -168,8 +168,21 @@ private fun IzanamiRootApp(
         backStack.add("home")
     }
 
+    val pendingIdeFile = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val pendingIdeLine = remember { androidx.compose.runtime.mutableIntStateOf(1) }
+
     LaunchedEffect(Unit) {
-        NativeIzanamiBridge.navigateEvents.collect { (route, _) ->
+        NativeIzanamiBridge.navigateEvents.collect { (route, payload) ->
+            if (route == "vscodroid" && payload.isNotBlank()) {
+                runCatching {
+                    val obj = org.json.JSONObject(payload)
+                    val file = obj.optString("file", "")
+                    if (file.isNotBlank()) {
+                        pendingIdeFile.value = file
+                        pendingIdeLine.intValue = obj.optInt("line", 1).coerceAtLeast(1)
+                    }
+                }
+            }
             navigate(route)
         }
     }
@@ -210,7 +223,12 @@ private fun IzanamiRootApp(
             route == "game_copilot" -> GameCopilotTab(onBack = { pop() }, onHome = { goHome() })
             route == "godot_blender_studio" -> GodotBlenderStudioTab(onBack = { pop() }, onHome = { goHome() })
             route == "physics_shader_sandbox" -> PhysicsShaderSandboxTab(onBack = { pop() }, onHome = { goHome() })
-            route == "vscodroid" -> VscodroidIdeTab(onBack = { pop() }, onHome = { goHome() })
+            route == "vscodroid" -> VscodroidIdeTab(
+                initialFile = pendingIdeFile.value,
+                initialLine = pendingIdeLine.intValue,
+                onBack = { pop() },
+                onHome = { goHome() }
+            )
             route == "plugins" -> PluginsManagerTab(onBack = { pop() }, onHome = { goHome() })
             route == "re_lab" -> ReLabHubScreen(
                 onOpenSubRoute = { navigate(it) },

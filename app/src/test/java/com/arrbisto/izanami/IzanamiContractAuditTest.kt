@@ -111,4 +111,16 @@ class IzanamiContractAuditTest {
         assertTrue("Vulkan_INCLUDE_DIR must be overridden with vulkan_headers_SOURCE_DIR", cmake.contains("Vulkan_INCLUDE_DIR \"\${vulkan_headers_SOURCE_DIR}/include\""))
         assertTrue("ggml-vulkan must include Vulkan-Headers SYSTEM BEFORE PRIVATE", cmake.contains("target_include_directories(ggml-vulkan SYSTEM BEFORE PRIVATE \"\${vulkan_headers_SOURCE_DIR}/include\")"))
     }
+
+    @Test
+    fun virtualDisplayServiceIsWiredAndUsesSpecialUseForegroundType() {
+        val root = findRepoRoot() ?: return
+        val copilot = File(root, "app/src/main/java/com/arrbisto/izanami/ui/tabs/GameCopilotTab.kt").readText()
+        assertTrue("GameCopilotTab must wire VirtualDisplayRunnerService", copilot.contains("VirtualDisplayRunnerService.ACTION_START"))
+        assertTrue("GameCopilotTab must wire ringPushGesture", copilot.contains("ringPushGesture"))
+        assertTrue("GameCopilotTab must wire vectorDispatchStrokes", copilot.contains("vectorDispatchStrokes"))
+
+        val svc = File(root, "app/src/main/java/com/arrbisto/izanami/service/VirtualDisplayRunnerService.kt").readText()
+        assertTrue("VirtualDisplayRunnerService must specify FOREGROUND_SERVICE_TYPE_SPECIAL_USE on API 34+", svc.contains("FOREGROUND_SERVICE_TYPE_SPECIAL_USE"))
+    }
 }
