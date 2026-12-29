@@ -123,4 +123,17 @@ class IzanamiContractAuditTest {
         val svc = File(root, "app/src/main/java/com/arrbisto/izanami/service/VirtualDisplayRunnerService.kt").readText()
         assertTrue("VirtualDisplayRunnerService must specify FOREGROUND_SERVICE_TYPE_SPECIAL_USE on API 34+", svc.contains("FOREGROUND_SERVICE_TYPE_SPECIAL_USE"))
     }
+
+    @Test
+    fun minSdkSupportsVulkan11GetPhysicalDeviceFeatures2() {
+        val root = findRepoRoot() ?: return
+        val gradle = File(root, "app/build.gradle.kts").readText()
+        val match = Regex("""minSdk\s*=\s*(\d+)""").find(gradle)
+        assertTrue("app/build.gradle.kts must define minSdk", match != null)
+        val minSdk = match!!.groupValues[1].toInt()
+        assertTrue(
+            "minSdk ($minSdk) must be >= 28 so NDK links API 28+ libvulkan.so exporting vkGetPhysicalDeviceFeatures2",
+            minSdk >= 28
+        )
+    }
 }

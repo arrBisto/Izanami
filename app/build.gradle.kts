@@ -59,7 +59,8 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.izanami.kxrvmq"
-    minSdk = 24
+    // Android API 28+ (Android 9.0) is required because ggml-vulkan links Vulkan 1.1 vkGetPhysicalDeviceFeatures2 from libvulkan.so
+    minSdk = 28
     targetSdk = 37
     versionCode = 1
     versionName = "1.0"
